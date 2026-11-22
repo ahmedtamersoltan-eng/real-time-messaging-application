@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Real-time Chat</title>
+  </head>
+  <body>
+    <main>
+      <h1>Real-time Chat</h1>
+      <ul id="messages" aria-live="polite"></ul>
+      <form id="message-form">
+        <label for="message">Message</label>
+        <input id="message" name="message" autocomplete="off" required />
+        <button type="submit">Send</button>
+      </form>
+    </main>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>
