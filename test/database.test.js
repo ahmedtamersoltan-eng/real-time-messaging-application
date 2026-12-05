@@ -1,5 +1,9 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
+const BetterSqlite3 = require("better-sqlite3");
 
 const { createDatabase } = require("../server/db/database");
 
@@ -39,17 +43,55 @@ test("enforces case-insensitive usernames and exactly one message destination", 
   assert.throws(() => insertUser(db, "user-3", "alice"), /UNIQUE constraint failed/);
 
   const insertMessage = db.prepare(`
-    INSERT INTO messages (id, sender_id, recipient_id, group_id, body, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO messages (sequence, id, sender_id, recipient_id, group_id, body, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
 
-  insertMessage.run("message-1", "user-1", "user-2", null, "Hello", Date.now());
+  insertMessage.run(1, "message-1", "user-1", "user-2", null, "Hello", Date.now());
   assert.throws(
-    () => insertMessage.run("message-2", "user-1", "user-2", "group-1", "Hello", Date.now()),
+    () =>
+      insertMessage.run(2, "message-2", "user-1", "user-2", "group-1", "Hello", Date.now()),
     /CHECK constraint failed/
   );
   assert.throws(
-    () => insertMessage.run("message-3", "user-1", null, null, "Hello", Date.now()),
+    () => insertMessage.run(2, "message-3", "user-1", null, null, "Hello", Date.now()),
     /CHECK constraint failed/
   );
+});
+
+test("migrates existing message rows to ordered cursors", (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "chat-db-migration-"));
+  const databasePath = path.join(directory, "legacy.sqlite");
+  let migratedDatabase;
+
+  t.after(() => {
+    if (migratedDatabase) {
+      migratedDatabase.close();
+    }
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  const legacyDatabase = new BetterSqlite3(databasePath);
+  legacyDatabase.exec(`
+    CREATE TABLE messages (
+      id TEXT PRIMARY KEY,
+      sender_id TEXT NOT NULL,
+      recipient_id TEXT,
+      group_id TEXT,
+      body TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    INSERT INTO messages (id, sender_id, recipient_id, body, created_at)
+    VALUES ('legacy-message', 'sender', 'recipient', 'Old message', 1);
+    PRAGMA user_version = 1;
+  `);
+  legacyDatabase.close();
+
+  migratedDatabase = createDatabase(databasePath);
+  const migratedMessage = migratedDatabase
+    .prepare("SELECT id, sequence FROM messages WHERE id = ?")
+    .get("legacy-message");
+
+  assert.deepEqual(migratedMessage, { id: "legacy-message", sequence: 1 });
+  assert.equal(migratedDatabase.pragma("user_version", { simple: true }), 2);
 });

@@ -6,6 +6,7 @@ const express = require("express");
 const { Server } = require("socket.io");
 const { createDatabase } = require("./server/db/database");
 const { createAuthRouter } = require("./server/routes/auth");
+const { createMessagesRouter } = require("./server/routes/messages");
 
 const app = express();
 const server = http.createServer(app);
@@ -18,6 +19,7 @@ app.locals.db = db;
 app.use(express.json({ limit: "10kb" }));
 app.use(cookieParser());
 app.use("/api/auth", createAuthRouter(db));
+app.use("/api/messages", createMessagesRouter(db));
 app.use(express.static(path.join(__dirname, "public")));
 
 app.use((error, req, res, next) => {

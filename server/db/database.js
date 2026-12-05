@@ -3,7 +3,7 @@ const path = require("node:path");
 
 const BetterSqlite3 = require("better-sqlite3");
 
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const DEFAULT_DATABASE_PATH = path.join(__dirname, "..", "..", "data", "chat.sqlite");
 
 const INITIAL_SCHEMA = `
@@ -41,6 +41,7 @@ const INITIAL_SCHEMA = `
   CREATE INDEX idx_group_members_user_id ON group_members(user_id);
 
   CREATE TABLE messages (
+    sequence INTEGER NOT NULL UNIQUE,
     id TEXT PRIMARY KEY,
     sender_id TEXT NOT NULL REFERENCES users(id),
     recipient_id TEXT REFERENCES users(id),
@@ -102,6 +103,17 @@ function createDatabase(databasePath = process.env.DATABASE_PATH || DEFAULT_DATA
     });
 
     initializeSchema();
+  } else if (currentVersion === 1) {
+    const addMessageSequence = db.transaction(() => {
+      db.exec(`
+        ALTER TABLE messages ADD COLUMN sequence INTEGER;
+        UPDATE messages SET sequence = rowid;
+        CREATE UNIQUE INDEX idx_messages_sequence ON messages(sequence);
+      `);
+      db.pragma(`user_version = ${DATABASE_VERSION}`);
+    });
+
+    addMessageSequence();
   }
 
   return db;
