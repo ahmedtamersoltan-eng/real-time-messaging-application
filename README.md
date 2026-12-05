@@ -39,6 +39,26 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000). Stop the server with `Ctrl+C`.
 To run it without development watch mode, use `npm start`.
 
+## Database
+
+The server initializes a local SQLite database at `data/chat.sqlite` when it
+starts. Set `DATABASE_PATH` to use a different file. The database is created
+automatically and is excluded from Git.
+
+The initial schema contains:
+
+- `users`: unique case-insensitive usernames and password hashes.
+- `sessions`: hashed session-token keys and expiration times.
+- `chat_groups` and `group_members`: group details and unique memberships.
+- `messages`: private or group messages, each with a unique ID and exactly one
+  destination.
+- `delivery_status`: one status per message and recipient (`pending`, `sent`,
+  or `delivered`).
+
+Timestamps are stored as Unix milliseconds. The Express app exposes the open
+database connection to route handlers as `req.app.locals.db`. Foreign-key
+checks and SQLite write-ahead logging are enabled for the on-disk database.
+
 ## Build and checks
 
 There is no separate compilation step currently; `npm run build` checks the server
