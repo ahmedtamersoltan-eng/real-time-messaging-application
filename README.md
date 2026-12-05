@@ -36,8 +36,14 @@ Start the app in development mode:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Stop the server with `Ctrl+C`.
-To run it without development watch mode, use `npm start`.
+Open [http://localhost:3000](http://localhost:3000) for the existing Socket.IO
+demo, or [http://localhost:3000/rest.html](http://localhost:3000/rest.html) for
+the REST + long-polling client. Stop the server with `Ctrl+C`. To run it without
+development watch mode, use `npm start`.
+
+To try private REST chat, register and log in on two browsers or devices. Each
+logged-in page displays its user ID; share the recipient's ID, enter it in the
+other page, and load the conversation.
 
 ## Database
 
@@ -106,18 +112,25 @@ History pages are limited to 100 messages. Polling returns as soon as messages
 arrive or the timeout expires; receiving messages updates their delivery status
 to `delivered`. A new message returns `201`, while an exact retry returns `200`.
 Group sending and history require the authenticated user to be a group member.
+The REST demo currently provides private conversations; group routes are
+available to clients once group creation and membership are set up.
 
 ## Build and checks
 
-There is no separate compilation step currently; `npm run build` checks the server
-JavaScript syntax. Run all available checks before sharing your changes:
+There is no separate compilation step currently; `npm run build` checks the
+server entry point. `npm test` runs the Node.js test suite, which covers:
+
+- Registration, login, logout, validation, and session-protected routes.
+- Private/group message authorization, unique IDs, duplicate retries, and history.
+- Long polling when a new message arrives.
+- Message persistence after closing and reopening SQLite, and schema migration.
+- REST client request methods, cookies, query parameters, and API error handling.
+
+Run all checks before sharing changes:
 
 ```powershell
 npm run check
 ```
-
-The test command is set up with Node's built-in test runner. Add test files as the
-project gains test coverage.
 
 ## Team workflow
 
