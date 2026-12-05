@@ -95,3 +95,43 @@ test("migrates existing message rows to ordered cursors", (t) => {
   assert.deepEqual(migratedMessage, { id: "legacy-message", sequence: 1 });
   assert.equal(migratedDatabase.pragma("user_version", { simple: true }), 2);
 });
+
+test("keeps saved messages after closing and reopening the database", (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "chat-db-persistence-"));
+  const databasePath = path.join(directory, "chat.sqlite");
+  let db;
+
+  t.after(() => {
+    if (db && db.open) {
+      db.close();
+    }
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  db = createDatabase(databasePath);
+  db.prepare(`
+    INSERT INTO users (id, username, password_hash, created_at)
+    VALUES (?, ?, ?, ?)
+  `).run("sender", "sender", "test-hash", 1000);
+  db.prepare(`
+    INSERT INTO users (id, username, password_hash, created_at)
+    VALUES (?, ?, ?, ?)
+  `).run("recipient", "recipient", "test-hash", 1000);
+  db.prepare(`
+    INSERT INTO messages
+      (sequence, id, sender_id, recipient_id, body, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(1, "persistent-message", "sender", "recipient", "Still here", 2000);
+  db.close();
+
+  db = createDatabase(databasePath);
+  const message = db
+    .prepare("SELECT id, body, sequence FROM messages WHERE id = ?")
+    .get("persistent-message");
+
+  assert.deepEqual(message, {
+    id: "persistent-message",
+    body: "Still here",
+    sequence: 1
+  });
+});

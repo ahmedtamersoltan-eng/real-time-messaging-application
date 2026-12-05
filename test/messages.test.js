@@ -1,5 +1,8 @@
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
 const cookieParser = require("cookie-parser");
 const express = require("express");
@@ -79,6 +82,8 @@ test("authenticated private and group messages persist, deduplicate, and poll", 
   const baseUrl = `http://127.0.0.1:${server.address().port}/api/messages`;
   const unauthenticated = await fetch(baseUrl, { method: "POST" });
   assert.equal(unauthenticated.status, 401);
+  const unauthenticatedHistory = await fetch(`${baseUrl}?with=${userIds.alice}`);
+  assert.equal(unauthenticatedHistory.status, 401);
 
   const privateMessage = {
     id: randomUUID(),
@@ -131,6 +136,12 @@ test("authenticated private and group messages persist, deduplicate, and poll", 
     [privateMessage.body]
   );
   assert.equal(privateHistoryBody.messages[0].deliveryStatus, "delivered");
+
+  const otherUsersHistory = await fetch(
+    `${baseUrl}?with=${userIds.alice}&after=0`,
+    { headers: { cookie: `chat_session=${tokens.cara}` } }
+  );
+  assert.deepEqual((await otherUsersHistory.json()).messages, []);
 
   const longPoll = fetch(
     `${baseUrl}/poll?after=${firstPollBody.nextCursor}&timeoutMs=3000`,
@@ -201,4 +212,82 @@ test("group messages require group membership", async (t) => {
     { headers: { cookie: `chat_session=${token}` } }
   );
   assert.equal(history.status, 403);
+});
+
+test("a message sent through REST is available from history after reopening SQLite", async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "chat-api-persistence-"));
+  const databasePath = path.join(directory, "chat.sqlite");
+  const senderId = randomUUID();
+  const recipientId = randomUUID();
+  const senderToken = "persistent-sender-session";
+  const recipientToken = "persistent-recipient-session";
+  const now = Date.now();
+  let db = createDatabase(databasePath);
+  let server;
+
+  const insertUser = db.prepare(`
+    INSERT INTO users (id, username, password_hash, created_at)
+    VALUES (?, ?, ?, ?)
+  `);
+  insertUser.run(senderId, "sender", "test-hash", now);
+  insertUser.run(recipientId, "recipient", "test-hash", now);
+  const insertSession = db.prepare(`
+    INSERT INTO sessions (token_hash, user_id, expires_at, created_at)
+    VALUES (?, ?, ?, ?)
+  `);
+  insertSession.run(hashSessionToken(senderToken), senderId, now + 60000, now);
+  insertSession.run(hashSessionToken(recipientToken), recipientId, now + 60000, now);
+
+  async function startServer(database) {
+    const app = express();
+    app.use(express.json());
+    app.use(cookieParser());
+    app.use("/api/messages", createMessagesRouter(database));
+    const nextServer = app.listen(0, "127.0.0.1");
+    await new Promise((resolve) => nextServer.once("listening", resolve));
+    return nextServer;
+  }
+
+  async function stopServer(target) {
+    if (target && target.listening) {
+      await new Promise((resolve, reject) => {
+        target.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+  }
+
+  t.after(async () => {
+    await stopServer(server);
+    if (db.open) {
+      db.close();
+    }
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  server = await startServer(db);
+  const baseUrl = `http://127.0.0.1:${server.address().port}/api/messages`;
+  const originalMessage = {
+    id: randomUUID(),
+    recipientId,
+    body: "Persist this across a restart."
+  };
+  const sent = await postMessage(baseUrl, senderToken, originalMessage);
+  assert.equal(sent.status, 201);
+
+  await stopServer(server);
+  server = null;
+  db.close();
+
+  db = createDatabase(databasePath);
+  server = await startServer(db);
+  const history = await fetch(
+    `http://127.0.0.1:${server.address().port}/api/messages?with=${senderId}&after=0`,
+    { headers: { cookie: `chat_session=${recipientToken}` } }
+  );
+  const result = await history.json();
+
+  assert.equal(history.status, 200);
+  assert.equal(result.messages.length, 1);
+  assert.equal(result.messages[0].id, originalMessage.id);
+  assert.equal(result.messages[0].body, originalMessage.body);
 });
