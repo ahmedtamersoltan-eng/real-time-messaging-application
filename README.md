@@ -59,6 +59,29 @@ Timestamps are stored as Unix milliseconds. The Express app exposes the open
 database connection to route handlers as `req.app.locals.db`. Foreign-key
 checks and SQLite write-ahead logging are enabled for the on-disk database.
 
+## Authentication API
+
+The server provides these same-origin JSON endpoints:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/auth/register` | Create an account with `{ "username": "...", "password": "..." }`. |
+| `POST` | `/api/auth/login` | Verify credentials and set the session cookie. |
+| `POST` | `/api/auth/logout` | Revoke the current session and clear the cookie. |
+| `GET` | `/api/auth/me` | Return the currently authenticated user. |
+
+Usernames must be 3-30 letters, numbers, or underscores. Passwords must be
+8-128 characters. Passwords are stored as salted `scrypt` hashes. Login creates
+a seven-day session; only the hash of its random token is stored in SQLite. The
+browser receives the token in an `HttpOnly`, `SameSite=Lax` cookie. The cookie
+uses the `Secure` attribute when `NODE_ENV=production`, so production should
+serve the app over HTTPS.
+
+Errors use a JSON object such as
+`{ "error": { "code": "INVALID_CREDENTIALS", "message": "..." } }`.
+Registration returns `201`, login and `/me` return `200`, logout returns `204`,
+and invalid credentials return `401`.
+
 ## Build and checks
 
 There is no separate compilation step currently; `npm run build` checks the server
