@@ -36,14 +36,9 @@ Start the app in development mode:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) for the existing Socket.IO
-demo, or [http://localhost:3000/rest.html](http://localhost:3000/rest.html) for
-the REST + long-polling client. Stop the server with `Ctrl+C`. To run it without
-development watch mode, use `npm start`.
-
-To try private REST chat, register and log in on two browsers or devices. Each
-logged-in page displays its user ID; share the recipient's ID, enter it in the
-other page, and load the conversation.
+Open [http://localhost:3000](http://localhost:3000) for the current Socket.IO
+prototype. Stop the server with `Ctrl+C`. To run it without development watch
+mode, use `npm start`.
 
 ## Database
 
@@ -112,8 +107,35 @@ History pages are limited to 100 messages. Polling returns as soon as messages
 arrive or the timeout expires; receiving messages updates their delivery status
 to `delivered`. A new message returns `201`, while an exact retry returns `200`.
 Group sending and history require the authenticated user to be a group member.
-The REST demo currently provides private conversations; group routes are
-available to clients once group creation and membership are set up.
+
+The reusable browser-side REST client is in `public/rest-client.js`. The shared
+UI can load it with `<script src="/rest-client.js"></script>` and call
+`new RestChatClient()`. Its methods cover registration, login/logout, current
+user lookup, message sending, history, and long polling. The login cookie is
+sent automatically for same-origin requests. For example:
+
+```js
+const rest = new RestChatClient();
+await rest.login(username, password);
+const sent = await rest.sendMessage({
+  id: rest.createMessageId(),
+  recipientId,
+  body
+});
+renderMessage(sent.message);
+const history = await rest.history({ with: recipientId, after: 0 });
+history.messages.forEach(renderMessage);
+
+let cursor = history.nextCursor;
+const incoming = await rest.poll(cursor);
+incoming.messages.forEach(renderMessage);
+cursor = incoming.nextCursor;
+```
+
+The UI can choose this client when REST is selected, or use the WebSocket client
+when that protocol is selected. It should send each message through only the
+selected protocol. The REST client currently provides the network layer; the
+shared chat UI, user list, and protocol switch belong in the UI integration.
 
 ## Build and checks
 
@@ -124,7 +146,7 @@ server entry point. `npm test` runs the Node.js test suite, which covers:
 - Private/group message authorization, unique IDs, duplicate retries, and history.
 - Long polling when a new message arrives.
 - Message persistence after closing and reopening SQLite, and schema migration.
-- REST client request methods, cookies, query parameters, and API error handling.
+- REST client methods, same-origin cookies, query parameters, and API errors.
 
 Run all checks before sharing changes:
 
