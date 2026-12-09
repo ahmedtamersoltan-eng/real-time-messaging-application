@@ -1,17 +1,24 @@
 const http = require("node:http");
+const os = require("node:os");
 const path = require("node:path");
 
 const cookieParser = require("cookie-parser");
 const express = require("express");
 const { Server } = require("socket.io");
 const { createDatabase } = require("./server/db/database");
+const { createMessageStore } = require("./server/messages/message-store");
+const { setupSocketProtocol } = require("./server/protocols/socket");
 const { createAuthRouter } = require("./server/routes/auth");
 const { createMessagesRouter } = require("./server/routes/messages");
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
+const io = new Server(server, {
+  pingInterval: 10000,
+  pingTimeout: 5000
+});
 const db = createDatabase();
+const store = createMessageStore(db);
 
 const port = Number(process.env.PORT) || 3000;
 const { createGroupsRouter } = require("./server/groups/group-routes");
@@ -41,24 +48,21 @@ app.use((error, req, res, next) => {
   });
 });
 
-io.on("connection", (socket) => {
-  socket.on("chat:message", (message) => {
-    if (typeof message !== "string" || !message.trim()) {
-      return;
-    }
-
-    io.emit("chat:message", {
-      id: `${socket.id}-${Date.now()}`,
-      text: message.trim(),
-      sentAt: new Date().toISOString()
-    });
-  });
-});
+const socketProtocol = setupSocketProtocol(io, db, store);
+app.locals.socketProtocol = socketProtocol;
 
 server.on("close", () => {
+  store.close();
   db.close();
 });
 
-server.listen(port, () => {
+server.listen(port, "0.0.0.0", () => {
   console.log(`Server listening at http://localhost:${port}`);
+  for (const addresses of Object.values(os.networkInterfaces())) {
+    for (const address of addresses) {
+      if (address.family === "IPv4" && !address.internal) {
+        console.log(`On your Wi-Fi, open http://${address.address}:${port}`);
+      }
+    }
+  }
 });
