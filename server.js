@@ -15,6 +15,7 @@ const db = createDatabase();
 
 const port = Number(process.env.PORT) || 3000;
 const { createGroupsRouter } = require("./server/groups/group-routes");
+const { createUsersRouter } = require("./server/routes/users");
 
 app.locals.db = db;
 app.use(express.json({ limit: "10kb" }));
@@ -22,6 +23,7 @@ app.use(cookieParser());
 app.use("/api/auth", createAuthRouter(db));
 app.use("/api/messages", createMessagesRouter(db));
 app.use("/api/groups", createGroupsRouter(db));
+app.use("/api/users", createUsersRouter(db));
 app.use(express.static(path.join(__dirname, "public")));
 
 app.use((error, req, res, next) => {
