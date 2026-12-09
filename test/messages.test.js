@@ -123,8 +123,64 @@ test("authenticated private and group messages persist, deduplicate, and poll", 
     firstPollBody.messages.map((message) => message.body),
     [privateMessage.body, groupMessage.body]
   );
-  assert.equal(firstPollBody.messages[0].deliveryStatus, "delivered");
+  assert.equal(firstPollBody.messages[0].deliveryStatus, "sent");
+  assert.equal(firstPollBody.messages[1].deliveryStatus, "sent");
   assert.ok(firstPollBody.nextCursor > 0);
+  
+const privateAck = await fetch(
+  `${baseUrl}/${privateMessage.id}/ack`,
+  {
+    method: "POST",
+    headers: { cookie: `chat_session=${tokens.bob}` }
+  }
+);
+
+assert.equal(privateAck.status, 200);
+assert.equal((await privateAck.json()).acknowledged, true);
+
+// Bob acknowledges the group message.
+const groupAck = await fetch(
+  `${baseUrl}/${groupMessage.id}/ack`,
+  {
+    method: "POST",
+    headers: { cookie: `chat_session=${tokens.bob}` }
+  }
+);
+
+assert.equal(groupAck.status, 200);
+assert.equal((await groupAck.json()).acknowledged, true);
+
+// A repeated acknowledgement should be safe.
+const repeatedAck = await fetch(
+  `${baseUrl}/${privateMessage.id}/ack`,
+  {
+    method: "POST",
+    headers: { cookie: `chat_session=${tokens.bob}` }
+  }
+);
+
+assert.equal(repeatedAck.status, 200);
+
+const repeatedAckBody = await repeatedAck.json();
+assert.equal(repeatedAckBody.acknowledged, true);
+assert.equal(repeatedAckBody.alreadyAcknowledged, true);
+
+// Cara must not acknowledge Bob's message.
+const unauthorizedAck = await fetch(
+  `${baseUrl}/${privateMessage.id}/ack`,
+  {
+    method: "POST",
+    headers: { cookie: `chat_session=${tokens.cara}` }
+  }
+);
+
+assert.equal(unauthorizedAck.status, 404);
+
+const unauthorizedAckBody = await unauthorizedAck.json();
+assert.equal(
+  unauthorizedAckBody.error.code,
+  "DELIVERY_NOT_FOUND"
+);
 
   const privateHistory = await fetch(
     `${baseUrl}?with=${userIds.alice}&after=0`,

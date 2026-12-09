@@ -221,16 +221,46 @@ function createMessagesRouter(db) {
     SET status = 'delivered', updated_at = ?
     WHERE message_id = ? AND user_id = ? AND status != 'delivered'
   `);
+  const findDelivery = db.prepare(`
+  SELECT status
+  FROM delivery_status
+  WHERE message_id = ? AND user_id = ?
+`);
 
-  function markMessagesDelivered(rows, userId) {
-    const now = Date.now();
-    for (const row of rows) {
-      if (row.sender_id !== userId) {
-        markDelivered.run(now, row.id, userId);
-        row.delivery_status = "delivered";
-      }
-    }
+router.post("/:messageId/ack", requireAuth(db), (req, res) => {
+  const messageId = req.params.messageId;
+
+  if (!MESSAGE_ID_PATTERN.test(messageId)) {
+    return sendError(
+      res,
+      400,
+      "INVALID_MESSAGE_ID",
+      "Message id must be a UUID."
+    );
   }
+
+  const delivery = findDelivery.get(messageId, req.user.id);
+
+  if (!delivery) {
+    return sendError(
+      res,
+      404,
+      "DELIVERY_NOT_FOUND",
+      "This message is not waiting for acknowledgement from you."
+    );
+  }
+
+  const alreadyAcknowledged = delivery.status === "delivered";
+
+  markDelivered.run(Date.now(), messageId, req.user.id);
+
+  return res.json({
+    acknowledged: true,
+    alreadyAcknowledged
+  });
+});
+
+
 
   function presentMessage(row) {
     return {
@@ -374,7 +404,7 @@ function createMessagesRouter(db) {
     if (hasMore) {
       rows = rows.slice(0, limit);
     }
-    markMessagesDelivered(rows, req.user.id);
+    
     const messages = rows.map(presentMessage);
     return res.json({
       messages,
@@ -427,7 +457,7 @@ function createMessagesRouter(db) {
             if (hasMore) {
               rows = rows.slice(0, MAX_PAGE_SIZE);
             }
-            markMessagesDelivered(rows, req.user.id);
+           
             const messages = rows.map(presentMessage);
             return res.json({
               messages,
