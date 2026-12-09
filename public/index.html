@@ -2,21 +2,172 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1f6feb" />
     <title>Real-time Chat</title>
+    <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <main>
-      <h1>Real-time Chat</h1>
-      <ul id="messages" aria-live="polite"></ul>
-      <form id="message-form">
-        <label for="message">Message</label>
-        <input id="message" name="message" autocomplete="off" required />
-        <button type="submit">Send</button>
-      </form>
-    </main>
 
-    <script src="/socket.io/socket.io.js"></script>
-    <script src="/app.js"></script>
+    <!-- Login / register screen -->
+    <section id="auth-screen" class="screen auth" hidden>
+      <div class="auth-card">
+        <h1 class="brand">Real-time Chat</h1>
+        <p class="muted">Sign in to start messaging.</p>
+
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab active" data-mode="login" role="tab" aria-selected="true">
+            Log in
+          </button>
+          <button type="button" class="tab" data-mode="register" role="tab" aria-selected="false">
+            Register
+          </button>
+        </div>
+
+        <form id="auth-form" novalidate>
+          <label for="username">Username</label>
+          <input
+            id="username"
+            name="username"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+          />
+          <p class="hint" data-only="register">3–30 letters, numbers or underscores.</p>
+
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required />
+          <p class="hint" data-only="register">At least 8 characters.</p>
+
+          <div data-only="register">
+            <label for="confirm-password">Confirm password</label>
+            <input id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" />
+          </div>
+
+          <p id="auth-message" class="form-message" role="alert"></p>
+
+          <button id="auth-submit" type="submit" class="primary">Log in</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Main app screen -->
+    <section id="app-screen" class="screen app" hidden>
+      <header class="topbar">
+        <div class="me">
+          <span class="avatar" id="me-avatar" aria-hidden="true"></span>
+          <div>
+            <strong id="me-name"></strong>
+            <span id="connection-status" class="status">connecting…</span>
+          </div>
+        </div>
+
+        <label class="protocol">
+          <span class="sr-only">Protocol</span>
+          <select id="protocol-select">
+            <option value="rest">REST</option>
+            <option value="ws" disabled>WebSocket</option>
+          </select>
+        </label>
+
+        <button id="logout-button" type="button" class="ghost">Log out</button>
+      </header>
+
+      <div class="layout">
+
+        <aside class="sidebar">
+          <div class="tabs" role="tablist">
+
+            <button type="button" class="tab active" data-list="users" role="tab" aria-selected="true">
+              Chats <span class="tab-count" data-count-for="user" hidden></span>
+            </button>
+            <button type="button" class="tab" data-list="groups" role="tab" aria-selected="false">
+              Groups <span class="tab-count" data-count-for="group" hidden></span>
+            </button>
+          </div>
+
+          <button id="new-group-button" type="button" class="new-group" hidden>+ New group</button>
+          <ul id="conversation-list" class="conversation-list">
+
+          </ul>
+        </aside>
+
+        <main class="chat-panel">
+
+          <div id="chat-empty" class="empty-state">
+            <p><strong>No chat open</strong></p>
+            <p class="muted">Pick a person or a group to start chatting.</p>
+          </div>
+
+          <div id="chat-view" class="chat-view" hidden>
+            <header class="chat-header">
+
+              <button id="back-button" type="button" class="ghost back" aria-label="Back to chats">‹</button>
+              <span class="avatar small" id="chat-avatar" aria-hidden="true"></span>
+              <div class="chat-heading">
+                <strong id="chat-title"></strong>
+                <span id="chat-subtitle" class="chat-subtitle"></span>
+              </div>
+
+              <button id="group-info-button" type="button" class="ghost" hidden>Info</button>
+            </header>
+
+            <ol id="message-list" class="message-list" aria-live="polite"></ol>
+
+            <form id="composer" class="composer" autocomplete="off">
+              <label for="composer-input" class="sr-only">Message</label>
+              <input id="composer-input" maxlength="4000" placeholder="Type a message" />
+              <button type="submit" class="primary send">Send</button>
+            </form>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- Create group pop-up -->
+    <dialog id="create-group-dialog" class="dialog">
+      <form id="create-group-form" novalidate>
+        <h2>New group</h2>
+        <label for="group-name">Group name</label>
+        <input id="group-name" maxlength="80" autocomplete="off" required />
+
+        <p class="dialog-label">Add people</p>
+
+        <ul id="create-group-people" class="check-list"></ul>
+
+        <p id="create-group-message" class="form-message" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" class="ghost" data-close-dialog>Cancel</button>
+          <button id="create-group-submit" type="submit" class="primary">Create</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Group info pop-up -->
+    <dialog id="group-info-dialog" class="dialog">
+      <h2 id="group-info-title"></h2>
+      <p class="dialog-label">Members</p>
+      <ul id="group-info-members" class="member-list"></ul>
+
+      <form id="add-member-form" class="add-member" hidden>
+        <label for="add-member-select" class="sr-only">Add a member</label>
+        <select id="add-member-select"></select>
+        <button type="submit" class="primary">Add</button>
+      </form>
+
+      <p id="group-info-message" class="form-message" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="leave-group-button" type="button" class="danger">Leave group</button>
+        <button type="button" class="ghost" data-close-dialog>Close</button>
+      </div>
+    </dialog>
+
+    <div id="loading-screen" class="screen loading">Loading…</div>
+
+    <!-- rest-client.js must load before ui.js -->
+    <script src="/rest-client.js"></script>
+    <script src="/ui.js"></script>
   </body>
 </html>
