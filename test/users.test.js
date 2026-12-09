@@ -16,7 +16,8 @@ test("lists other users without private fields and requires login", async (t) =>
   const insertUser = db.prepare(
     "INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)"
   );
-  // Inserted out of order to check that the response is sorted.
+
+  // Inserted out of order to check the list is sorted.
   for (const name of ["cara", "alice", "bob"]) {
     insertUser.run(ids[name], name, "test-hash", now);
   }
@@ -45,7 +46,6 @@ test("lists other users without private fields and requires login", async (t) =>
   assert.equal(response.status, 200);
   const body = await response.json();
 
-  // Alice is not in her own list, the others are sorted, and only id + username are sent.
   assert.deepEqual(body.users, [
     { id: ids.bob, username: "bob" },
     { id: ids.cara, username: "cara" }

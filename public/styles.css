@@ -1,10 +1,4 @@
-/*
- * public/styles.css — Member 4: Mobile Web UI
- * Mobile-first: the base styles are for phones; the @media block at the
- * bottom adds the two-column layout for wider screens (laptop/tablet).
- */
-
-/* ---------- Colours and sizes used everywhere ---------- */
+/* Colours */
 :root {
   --bg: #f4f6fa;
   --surface: #ffffff;
@@ -28,14 +22,13 @@
 
 body {
   margin: 0;
-  min-height: 100dvh; /* dvh = real visible height on phones (ignores the address bar) */
+  min-height: 100dvh;
 }
 
 [hidden] {
   display: none !important;
 }
 
-/* Text that only screen readers see. */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -48,14 +41,13 @@ body {
   color: var(--muted);
 }
 
-/* ---------- Buttons and inputs ---------- */
+/* Buttons and inputs */
 button,
 input,
 select {
   font: inherit;
 }
 
-/* 16px stops iPhones from zooming in when you tap an input. */
 input,
 select {
   font-size: 16px;
@@ -77,7 +69,7 @@ button {
   border: none;
   border-radius: 10px;
   padding: 12px 16px;
-  min-height: 44px; /* big enough to tap with a finger */
+  min-height: 44px;
 }
 
 button:disabled {
@@ -102,7 +94,7 @@ button.ghost {
   font-weight: 600;
 }
 
-/* ---------- Tabs (used on the login form and in the sidebar) ---------- */
+/* Tabs */
 .tabs {
   display: flex;
   gap: 4px;
@@ -126,7 +118,6 @@ button.ghost {
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
 }
 
-/* ---------- Loading screen ---------- */
 .loading {
   display: grid;
   place-items: center;
@@ -134,7 +125,7 @@ button.ghost {
   color: var(--muted);
 }
 
-/* ---------- Login / register screen ---------- */
+/* Login / register screen */
 .auth {
   display: grid;
   place-items: center;
@@ -167,7 +158,7 @@ button.ghost {
 }
 
 #auth-form label {
-  display: block; /* inline labels ignore top/bottom margin */
+  display: block;
   font-weight: 600;
   font-size: 0.9rem;
   margin: 12px 0 6px;
@@ -193,7 +184,7 @@ button.ghost {
   color: var(--muted);
 }
 
-/* ---------- Main app screen ---------- */
+/* Main app screen */
 .app {
   display: flex;
   flex-direction: column;
@@ -205,7 +196,7 @@ button.ghost {
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  padding-top: max(10px, env(safe-area-inset-top)); /* room for the phone notch */
+  padding-top: max(10px, env(safe-area-inset-top));
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -237,7 +228,6 @@ button.ghost {
   font-weight: 700;
 }
 
-/* Online/offline dot + text. Reused later for every user in the list. */
 .status {
   font-size: 0.8rem;
   color: var(--muted);
@@ -266,7 +256,7 @@ button.ghost {
 .layout {
   display: flex;
   flex: 1;
-  min-height: 0; /* lets the inner lists scroll instead of the whole page */
+  min-height: 0;
 }
 
 .sidebar {
@@ -291,7 +281,7 @@ button.ghost {
   color: var(--muted);
 }
 
-/* ---------- People list (PR 2) ---------- */
+/* People and group list */
 .conversation {
   display: flex;
   align-items: center;
@@ -312,7 +302,7 @@ button.ghost {
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-width: 0; /* lets long previews get cut with "…" */
+  min-width: 0;
 }
 
 .preview {
@@ -346,8 +336,7 @@ button.ghost {
   text-align: center;
 }
 
-/* ---------- Chat panel ---------- */
-/* Phones: the list fills the screen; opening a chat swaps to the chat (.chat-open). */
+/* Chat panel (on phones, the list and the chat take turns) */
 .chat-panel {
   display: none;
   flex: 1;
@@ -408,6 +397,7 @@ button.ghost {
   gap: 6px;
 }
 
+/* Message bubbles */
 .bubble {
   max-width: 80%;
   padding: 8px 12px;
@@ -419,7 +409,7 @@ button.ghost {
 .bubble p {
   margin: 0;
   white-space: pre-wrap;
-  overflow-wrap: anywhere; /* long words/links don't break the layout */
+  overflow-wrap: anywhere;
 }
 
 .bubble.theirs {
@@ -466,11 +456,12 @@ button.ghost {
   text-decoration: underline;
 }
 
+/* Message box */
 .composer {
   display: flex;
   gap: 8px;
   padding: 8px 12px;
-  padding-bottom: max(8px, env(safe-area-inset-bottom)); /* room for the iPhone home bar */
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
   background: var(--surface);
   border-top: 1px solid var(--border);
 }
@@ -485,7 +476,7 @@ button.ghost {
   border-radius: 999px;
 }
 
-/* ---------- Wider screens: list and chat side by side ---------- */
+/* Wider screens: list and chat side by side */
 @media (min-width: 768px) {
   .sidebar,
   .layout.chat-open .sidebar {
@@ -500,12 +491,11 @@ button.ghost {
   }
 
   .back {
-    display: none; /* both panes are visible, so no back button needed */
+    display: none;
   }
 }
 
-/* ---------- Groups ---------- */
-/* Group avatars are rounded squares so groups and people look different. */
+/* Groups */
 .avatar.group {
   border-radius: 10px;
   background: #7c4dff;
@@ -544,7 +534,6 @@ button.ghost {
   color: var(--muted);
 }
 
-/* Name of the person who wrote a group message. */
 .bubble .sender {
   display: block;
   margin-bottom: 2px;
@@ -559,7 +548,7 @@ button.danger {
   font-weight: 600;
 }
 
-/* ---------- Pop-up windows (<dialog>) ---------- */
+/* Pop-up windows */
 .dialog {
   width: min(92vw, 420px);
   max-height: 85dvh;

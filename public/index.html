@@ -2,27 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- viewport-fit=cover lets the layout use the full phone screen (including notches). -->
+
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#1f6feb" />
     <title>Real-time Chat</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <!--
-      The page has two screens. Only one is visible at a time:
-        #auth-screen -> login / register
-        #app-screen  -> the chat app after logging in
-      public/ui.js switches between them by toggling the "hidden" attribute.
-    -->
 
-    <!-- ===================== LOGIN / REGISTER SCREEN ===================== -->
+    <!-- Login / register screen -->
     <section id="auth-screen" class="screen auth" hidden>
       <div class="auth-card">
         <h1 class="brand">Real-time Chat</h1>
         <p class="muted">Sign in to start messaging.</p>
 
-        <!-- Tabs choose whether the form logs in or registers. -->
         <div class="tabs" role="tablist">
           <button type="button" class="tab active" data-mode="login" role="tab" aria-selected="true">
             Log in
@@ -48,13 +41,11 @@
           <input id="password" name="password" type="password" autocomplete="current-password" required />
           <p class="hint" data-only="register">At least 8 characters.</p>
 
-          <!-- Only shown in register mode. -->
           <div data-only="register">
             <label for="confirm-password">Confirm password</label>
             <input id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" />
           </div>
 
-          <!-- Error/success text goes here. role="alert" makes screen readers announce it. -->
           <p id="auth-message" class="form-message" role="alert"></p>
 
           <button id="auth-submit" type="submit" class="primary">Log in</button>
@@ -62,7 +53,7 @@
       </div>
     </section>
 
-    <!-- ========================= MAIN APP SCREEN ========================= -->
+    <!-- Main app screen -->
     <section id="app-screen" class="screen app" hidden>
       <header class="topbar">
         <div class="me">
@@ -73,7 +64,6 @@
           </div>
         </div>
 
-        <!-- Protocol switch: REST works now; WebSocket is enabled once Member 1's client is merged. -->
         <label class="protocol">
           <span class="sr-only">Protocol</span>
           <select id="protocol-select">
@@ -86,10 +76,10 @@
       </header>
 
       <div class="layout">
-        <!-- Left side on desktop, full screen on phones: list of chats and groups. -->
+
         <aside class="sidebar">
           <div class="tabs" role="tablist">
-            <!-- .tab-count shows the number of unread messages in that tab. -->
+
             <button type="button" class="tab active" data-list="users" role="tab" aria-selected="true">
               Chats <span class="tab-count" data-count-for="user" hidden></span>
             </button>
@@ -97,36 +87,33 @@
               Groups <span class="tab-count" data-count-for="group" hidden></span>
             </button>
           </div>
-          <!-- Only visible on the Groups tab. -->
+
           <button id="new-group-button" type="button" class="new-group" hidden>+ New group</button>
           <ul id="conversation-list" class="conversation-list">
-            <!-- Filled by ui.js from GET /api/users and GET /api/groups. -->
+
           </ul>
         </aside>
 
-        <!-- Right side on desktop / full screen on phones once a chat is opened. -->
         <main class="chat-panel">
-          <!-- Shown when no chat is selected (desktop only). -->
+
           <div id="chat-empty" class="empty-state">
             <p><strong>No chat open</strong></p>
             <p class="muted">Pick a person or a group to start chatting.</p>
           </div>
 
-          <!-- The open conversation. ui.js fills it in. -->
           <div id="chat-view" class="chat-view" hidden>
             <header class="chat-header">
-              <!-- Back button only shows on phones (see styles.css). -->
+
               <button id="back-button" type="button" class="ghost back" aria-label="Back to chats">‹</button>
               <span class="avatar small" id="chat-avatar" aria-hidden="true"></span>
               <div class="chat-heading">
                 <strong id="chat-title"></strong>
                 <span id="chat-subtitle" class="chat-subtitle"></span>
               </div>
-              <!-- Only shown for groups: opens members / add member / leave. -->
+
               <button id="group-info-button" type="button" class="ghost" hidden>Info</button>
             </header>
 
-            <!-- aria-live makes screen readers read new messages aloud. -->
             <ol id="message-list" class="message-list" aria-live="polite"></ol>
 
             <form id="composer" class="composer" autocomplete="off">
@@ -139,8 +126,7 @@
       </div>
     </section>
 
-    <!-- ====================== CREATE GROUP POP-UP ====================== -->
-    <!-- <dialog> is the browser's built-in pop-up window. ui.js opens it with showModal(). -->
+    <!-- Create group pop-up -->
     <dialog id="create-group-dialog" class="dialog">
       <form id="create-group-form" novalidate>
         <h2>New group</h2>
@@ -148,7 +134,7 @@
         <input id="group-name" maxlength="80" autocomplete="off" required />
 
         <p class="dialog-label">Add people</p>
-        <!-- One checkbox per user, filled by ui.js. -->
+
         <ul id="create-group-people" class="check-list"></ul>
 
         <p id="create-group-message" class="form-message" role="alert"></p>
@@ -159,13 +145,12 @@
       </form>
     </dialog>
 
-    <!-- ======================= GROUP INFO POP-UP ======================= -->
+    <!-- Group info pop-up -->
     <dialog id="group-info-dialog" class="dialog">
       <h2 id="group-info-title"></h2>
       <p class="dialog-label">Members</p>
       <ul id="group-info-members" class="member-list"></ul>
 
-      <!-- Only the group creator can add members (Member 3's rule), so ui.js hides this for others. -->
       <form id="add-member-form" class="add-member" hidden>
         <label for="add-member-select" class="sr-only">Add a member</label>
         <select id="add-member-select"></select>
@@ -179,10 +164,9 @@
       </div>
     </dialog>
 
-    <!-- Shown for a moment while we check if the user is already logged in. -->
     <div id="loading-screen" class="screen loading">Loading…</div>
 
-    <!-- Order matters: ui.js uses the RestChatClient class defined in rest-client.js. -->
+    <!-- rest-client.js must load before ui.js -->
     <script src="/rest-client.js"></script>
     <script src="/ui.js"></script>
   </body>

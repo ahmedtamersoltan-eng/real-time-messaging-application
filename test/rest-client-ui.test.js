@@ -3,7 +3,6 @@ const test = require("node:test");
 
 const RestChatClient = require("../public/rest-client");
 
-// Records every request the client makes and answers with an empty JSON object.
 function recordingClient() {
   const requests = [];
   const client = new RestChatClient(async (url, options) => {
@@ -30,7 +29,7 @@ test("acknowledge posts to the message's ack route", async () => {
   ]);
 });
 
-test("group methods call Member 3's /api/groups routes", async () => {
+test("group methods call the /api/groups routes", async () => {
   const { client, requests } = recordingClient();
   const groupId = "a0b1c2d3-e4f5-4678-9123-456789abcdef";
   const userId = "c04e5749-e987-47ed-a4a0-ddb53f5c2ae3";

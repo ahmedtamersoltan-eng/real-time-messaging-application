@@ -1,47 +1,16 @@
-/*
- * public/ui.js — Member 4: Mobile Web UI
- *
- * PR 1: app shell, login/register, logout, session restore.
- * PR 2: people list, one chat log per person, sending with status ticks,
- *       live incoming messages (long polling), unread badges, phone layout.
- * Groups: group list, create group + add people, group chat with sender
- *       names, group info (members, add member, leave). Uses Member 3's
- *       /api/groups routes.
- *
- * How data flows:
- *   - All network calls go through `api` (RestChatClient from rest-client.js).
- *     The protocol switch will later swap in the WebSocket client.
- *   - Every conversation keeps its own list of messages in memory, so each
- *     person has a separate chat log.
- *   - A background "poll loop" keeps one request open to /api/messages/poll.
- *     The server answers as soon as a message for us arrives (or after 25 s),
- *     and we immediately open the next request. That gives real-time delivery
- *     over plain HTTP.
- *
- * Message status shown on our own messages:
- *   pending   (clock)  we created it, the server hasn't confirmed yet
- *   sent      ✓        the server saved it
- *   delivered ✓✓       the recipient's app confirmed it (POST /api/messages/:id/ack)
- *   failed    !        the request failed; tap to retry with the SAME id,
- *                      so the server never stores it twice
- */
 (function startUi() {
   "use strict";
 
-  // ===========================================================================
-  // Setup
-  // ===========================================================================
-
   const api = new RestChatClient();
 
-  // Same rules as server/routes/auth.js, checked here for instant feedback.
+  // Same rules as the server, checked here for instant feedback.
   const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,30}$/;
   const MIN_PASSWORD_LENGTH = 8;
   const MAX_PASSWORD_LENGTH = 128;
 
-  const POLL_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000]; // back off when the server is unreachable
-  const STATUS_REFRESH_MS = 4000; // how often we re-check ✓ → ✓✓ in the open chat
-  const LIST_REFRESH_MS = 30000; // picks up new users and groups we were added to
+  const POLL_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000];
+  const STATUS_REFRESH_MS = 4000;
+  const LIST_REFRESH_MS = 30000;
 
   const ERROR_MESSAGES = {
     INVALID_CREDENTIALS: "Wrong username or password.",
@@ -55,31 +24,24 @@
     NOT_GROUP_MEMBER: "You're not a member of this group anymore."
   };
 
-  // Higher number = further along. Used so a status never goes backwards
-  // (for example an old "sent" response arriving after we already saw "delivered").
+  // A message status never goes backwards (except failed -> retry).
   const STATUS_RANK = { failed: 0, pending: 1, sent: 2, delivered: 3 };
 
   const state = {
-    user: null, // { id, username } after login
+    user: null,
     authMode: "login",
     busy: false,
 
-    // key -> conversation. Key is "user:<id>" or "group:<id>".
-    // conversation = { key, kind, id, title, messages: [], byId: Map, loaded, unread, lastAt }
-    // Groups also have: createdBy, memberCount.
     conversations: new Map(),
-    usernames: new Map(), // userId -> username, to show who wrote each group message
+    usernames: new Map(),
     activeKey: null,
     listKind: "users",
 
-    // Long polling
-    cursor: 0, // last message sequence we've received
-    session: 0, // increases on every login/logout so old loops know to stop
-    pollAbort: null, // lets us cancel the open poll request on logout
+    cursor: 0,
+    session: 0,
+    pollAbort: null,
     timers: [],
 
-    // Ids of received messages we've already confirmed (or are confirming),
-    // so each acknowledgement is only sent once.
     acked: new Set()
   };
 
@@ -129,17 +91,12 @@
     leaveGroupButton: document.querySelector("#leave-group-button")
   };
 
-  // ===========================================================================
-  // Small helpers
-  // ===========================================================================
-
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   function formatTime(timestamp) {
     return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
-  /** Username for an id ("You" for ourselves). */
   function nameOf(userId) {
     if (userId === state.user.id) {
       return "You";
@@ -151,19 +108,17 @@
     return (name || "?").charAt(0).toUpperCase();
   }
 
-  /** Turns any error into text a user can understand. */
   function describeError(error) {
     if (error && ERROR_MESSAGES[error.code]) {
       return ERROR_MESSAGES[error.code];
     }
-    // fetch() throws a TypeError when the server can't be reached at all.
+
     if (error instanceof TypeError) {
       return "Can't reach the server. Check that you're on the same Wi-Fi.";
     }
     return (error && error.message) || "Something went wrong. Please try again.";
   }
 
-  /** localStorage can throw (private mode, blocked storage), so always wrap it. */
   const storage = {
     get(key) {
       try {
@@ -176,23 +131,18 @@
       try {
         localStorage.setItem(key, value);
       } catch {
-        /* not critical: we just catch up from the start next time */
       }
     }
   };
   const cursorKey = () => `chat:cursor:${state.user.id}`;
 
-  // ===========================================================================
-  // Screens
-  // ===========================================================================
-
+  // SCREENS
   function showScreen(name) {
     el.loadingScreen.hidden = name !== "loading";
     el.authScreen.hidden = name !== "auth";
     el.appScreen.hidden = name !== "app";
   }
 
-  /** Called after a successful login or session restore. */
   function enterApp(user) {
     state.user = user;
     state.session += 1;
@@ -213,7 +163,6 @@
     startBackgroundWork(state.session);
   }
 
-  /** Stops all background work and goes back to the login screen. */
   function leaveApp(message = "") {
     stopBackgroundWork();
     closeDialogs();
@@ -228,10 +177,7 @@
     el.username.focus();
   }
 
-  // ===========================================================================
-  // Login / register form (PR 1)
-  // ===========================================================================
-
+  // LOGIN AND REGISTER
   function setAuthMode(mode) {
     state.authMode = mode;
     const isRegister = mode === "register";
@@ -251,7 +197,8 @@
   }
 
   function setAuthMessage(text, type = "error") {
-    el.authMessage.textContent = text; // textContent, never innerHTML: no HTML injection
+    // textContent (not innerHTML) so text can never inject HTML.
+    el.authMessage.textContent = text;
     el.authMessage.dataset.type = type;
   }
 
@@ -301,7 +248,8 @@
     setAuthMessage("");
     try {
       if (state.authMode === "register") {
-        await api.register(username, password); // registering doesn't log in, so we log in next
+        // Registering does not log in, so we log in right after.
+        await api.register(username, password);
       }
       const { user } = await api.login(username, password);
       enterApp(user);
@@ -314,7 +262,7 @@
 
   async function handleLogout() {
     el.logoutButton.disabled = true;
-    stopBackgroundWork(); // stop polling first so it doesn't hit a 401
+    stopBackgroundWork();
     try {
       await api.logout();
     } catch (error) {
@@ -325,10 +273,7 @@
     }
   }
 
-  // ===========================================================================
-  // Conversations
-  // ===========================================================================
-
+  // CONVERSATIONS (one chat log per person or group)
   function getOrCreateConversation(kind, id, title) {
     const key = `${kind}:${id}`;
     let conversation = state.conversations.get(key);
@@ -340,7 +285,7 @@
         title,
         messages: [],
         byId: new Map(),
-        loaded: false, // true once the full history has been fetched
+        loaded: false,
         unread: 0,
         lastAt: 0
       };
@@ -351,7 +296,6 @@
     return conversation;
   }
 
-  /** Which conversation does this message belong to (from our point of view)? */
   function conversationKeyFor(message) {
     if (message.groupId) {
       return `group:${message.groupId}`;
@@ -360,11 +304,7 @@
     return `user:${otherUserId}`;
   }
 
-  /**
-   * Adds a message to a conversation, or updates it if we already have it.
-   * Matching by id is what keeps the chat free of duplicates, even if the same
-   * message comes back from history, polling and a retry.
-   */
+  // Adds or updates a message. Matching by id keeps duplicates out.
   function mergeMessage(conversation, incoming) {
     const existing = conversation.byId.get(incoming.id);
     if (existing) {
@@ -374,7 +314,7 @@
       if (incoming.createdAt) {
         existing.createdAt = incoming.createdAt;
       }
-      // Never move a status backwards (except failed -> anything, which is a retry).
+
       if (
         existing.status === "failed" ||
         STATUS_RANK[incoming.status] > STATUS_RANK[existing.status]
@@ -387,7 +327,7 @@
     const message = { ...incoming };
     conversation.byId.set(message.id, message);
     conversation.messages.push(message);
-    // Server order (cursor) first; messages not saved yet (no cursor) stay at the end.
+
     conversation.messages.sort(
       (a, b) => (a.cursor ?? Infinity) - (b.cursor ?? Infinity) || a.createdAt - b.createdAt
     );
@@ -395,7 +335,6 @@
     return message;
   }
 
-  /** Converts a message from the server's format into the one the UI uses. */
   function fromServer(message) {
     return {
       id: message.id,
@@ -414,14 +353,14 @@
     try {
       const { users } = await api.listUsers();
       if (session !== state.session) {
-        return; // the user logged out while we were waiting
+        return;
       }
       for (const user of users) {
         state.usernames.set(user.id, user.username);
         getOrCreateConversation("user", user.id, user.username);
       }
       if (state.activeKey) {
-        renderIfActive(state.conversations.get(state.activeKey)); // sender names may have changed
+        renderIfActive(state.conversations.get(state.activeKey));
       }
       renderConversationList();
     } catch (error) {
@@ -435,7 +374,6 @@
     }
   }
 
-  /** Loads the groups we belong to (GET /api/groups). */
   async function loadGroups() {
     const session = state.session;
     try {
@@ -450,14 +388,14 @@
         conversation.memberCount = group.memberCount;
         current.add(conversation.key);
       }
-      // Forget groups we're no longer in (for example after leaving on another device).
+
       for (const conversation of [...state.conversations.values()]) {
         if (conversation.kind === "group" && !current.has(conversation.key)) {
           removeConversation(conversation.key);
         }
       }
       if (state.activeKey) {
-        showChat(state.conversations.get(state.activeKey)); // member count may have changed
+        showChat(state.conversations.get(state.activeKey));
       }
       renderConversationList();
     } catch (error) {
@@ -476,7 +414,7 @@
     }
   }
 
-  /** Fetches the full history of a conversation, page by page. */
+  // Loads the full history of a chat, page by page.
   async function loadHistory(conversation) {
     const query = conversation.kind === "user" ? { with: conversation.id } : { groupId: conversation.id };
     let after = 0;
@@ -519,7 +457,7 @@
     if (state.activeKey === key) {
       renderMessages(conversation);
     }
-    renderConversationList(); // shows the last message preview now that history is loaded
+    renderConversationList();
   }
 
   function closeConversation() {
@@ -528,10 +466,7 @@
     renderConversationList();
   }
 
-  // ===========================================================================
-  // Sending
-  // ===========================================================================
-
+  // SENDING
   async function handleSend(event) {
     event.preventDefault();
     const conversation = state.conversations.get(state.activeKey);
@@ -540,9 +475,9 @@
       return;
     }
 
-    // Show it straight away as "pending" (optimistic UI), then confirm with the server.
     const message = mergeMessage(conversation, {
-      id: api.createMessageId(), // created ONCE here and reused for every retry
+      // The id is made once and reused on every retry, so the server never saves it twice.
+      id: api.createMessageId(),
       senderId: state.user.id,
       recipientId: conversation.kind === "user" ? conversation.id : null,
       groupId: conversation.kind === "group" ? conversation.id : null,
@@ -558,7 +493,6 @@
     await deliver(conversation, message);
   }
 
-  /** Sends (or re-sends) one message and updates its status. */
   async function deliver(conversation, message) {
     message.status = "pending";
     message.error = "";
@@ -572,7 +506,7 @@
     }
 
     try {
-      // 201 = new message, 200 = the server already had this id (a retry). Both are fine.
+      // 201 = new message, 200 = already saved (a retry).
       const result = await api.sendMessage(payload);
       mergeMessage(conversation, fromServer(result.message));
     } catch (error) {
@@ -586,7 +520,7 @@
     renderIfActive(conversation);
   }
 
-  /** When the phone gets its connection back, re-send everything that failed. */
+  // When the connection comes back, resend failed messages.
   function retryFailedMessages() {
     for (const conversation of state.conversations.values()) {
       for (const message of conversation.messages) {
@@ -597,10 +531,7 @@
     }
   }
 
-  // ===========================================================================
-  // Receiving (long polling) and status refresh
-  // ===========================================================================
-
+  // RECEIVING (long polling)
   function startBackgroundWork(session) {
     pollLoop(session);
     state.timers.push(setInterval(refreshOpenChatStatuses, STATUS_REFRESH_MS));
@@ -609,21 +540,15 @@
   }
 
   function stopBackgroundWork() {
-    state.session += 1; // makes any running pollLoop exit
+    state.session += 1;
     if (state.pollAbort) {
-      state.pollAbort.abort(); // cancels the request that is waiting on the server
+      state.pollAbort.abort();
     }
     state.timers.forEach(clearInterval);
     state.timers = [];
   }
 
-  /**
-   * Where should polling start?
-   *  - Saved cursor from last time: start there, so messages that arrived while
-   *    we were offline come in as unread.
-   *  - First time on this device: skip old messages quickly (timeoutMs 0);
-   *    the history is loaded anyway when a chat is opened.
-   */
+  // Start from the last saved position so missed messages show as unread.
   async function findStartCursor(session) {
     const saved = Number(storage.get(cursorKey()));
     if (Number.isSafeInteger(saved) && saved > 0) {
@@ -639,6 +564,7 @@
     return cursor;
   }
 
+  // Keeps one request open; the server answers when a message arrives, then we ask again.
   async function pollLoop(session) {
     let failures = 0;
     let needStartCursor = true;
@@ -648,8 +574,7 @@
         if (needStartCursor) {
           state.cursor = await findStartCursor(session);
           needStartCursor = false;
-          setConnection(true); // the server answered, so we're connected
-
+          setConnection(true);
         }
 
         state.pollAbort = new AbortController();
@@ -665,7 +590,7 @@
         setConnection(true);
       } catch (error) {
         if (session !== state.session || error.name === "AbortError") {
-          return; // we logged out on purpose
+          return;
         }
         if (error.status === 401) {
           leaveApp("Your session expired. Please log in again.");
@@ -679,13 +604,10 @@
     }
   }
 
-  /** Handles one message pushed to us by the server. */
   function receive(message) {
     const key = conversationKeyFor(message);
     let conversation = state.conversations.get(key);
     if (!conversation) {
-      // A person or group we don't know yet: someone who just registered,
-      // or a group someone just added us to. Show it now, fetch the real name.
       const [kind, id] = key.split(":");
       conversation = getOrCreateConversation(kind, id, kind === "group" ? "New group" : "New user");
       loadUsers();
@@ -706,12 +628,7 @@
     renderConversationList();
   }
 
-  /**
-   * Tells the server "this message reached my app" (Member 3's ack route).
-   * That is what turns the sender's ✓ into ✓✓. Only for messages from other
-   * people that aren't confirmed yet. Safe to repeat: the server ignores
-   * a second ack for the same message.
-   */
+  // Tells the server the message reached this app (turns the sender's tick into a double tick).
   function acknowledge(message) {
     if (
       message.senderId === state.user.id ||
@@ -722,7 +639,6 @@
     }
     state.acked.add(message.id);
     api.acknowledge(message.id).catch((error) => {
-      // Forget it so the next history load or poll tries again.
       state.acked.delete(message.id);
       if (error.status === 401) {
         leaveApp("Your session expired. Please log in again.");
@@ -730,10 +646,7 @@
     });
   }
 
-  /**
-   * Polling only brings messages *to* us, so to turn our own ✓ into ✓✓ we
-   * re-read the open chat from our oldest not-yet-delivered message.
-   */
+  // Re-checks our sent messages in the open chat so sent can become delivered.
   async function refreshOpenChatStatuses() {
     const conversation = state.conversations.get(state.activeKey);
     if (!conversation || !conversation.loaded) {
@@ -751,7 +664,6 @@
       page.messages.forEach((message) => mergeMessage(conversation, fromServer(message)));
       renderIfActive(conversation);
     } catch {
-      /* next tick will try again */
     }
   }
 
@@ -760,11 +672,7 @@
     el.connection.classList.toggle("online", connected);
   }
 
-  // ===========================================================================
-  // Rendering
-  // ===========================================================================
-
-  /** On phones, shows either the list or the open chat (CSS reads .chat-open). */
+  // DRAWING THE SCREEN
   function showChat(conversation) {
     el.layout.classList.toggle("chat-open", Boolean(conversation));
     el.chatEmpty.hidden = Boolean(conversation);
@@ -800,7 +708,7 @@
 
     const conversations = [...state.conversations.values()]
       .filter((c) => c.kind === kind)
-      // Most recent chat first, then alphabetical.
+
       .sort((a, b) => b.lastAt - a.lastAt || a.title.localeCompare(b.title));
 
     if (!conversations.length) {
@@ -815,7 +723,6 @@
     el.conversationList.replaceChildren(...conversations.map(renderConversationItem));
   }
 
-  /** Unread totals on the Chats / Groups tabs, so you notice messages in the other tab. */
   function renderTabCounts() {
     el.tabCounts.forEach((span) => {
       let total = 0;
@@ -900,7 +807,6 @@
   };
 
   function renderMessages(conversation, notice = "") {
-    // Only jump to the bottom if the user was already near it (don't yank them while reading).
     const list = el.messageList;
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
 
@@ -928,7 +834,6 @@
     item.className = `bubble ${mine ? "mine" : "theirs"}`;
     item.dataset.status = message.status;
 
-    // In groups, show who wrote each message from someone else.
     if (message.groupId && !mine) {
       const sender = document.createElement("span");
       sender.className = "sender";
@@ -966,10 +871,7 @@
     return item;
   }
 
-  // ===========================================================================
-  // Groups: create, info, add member, leave
-  // ===========================================================================
-
+  // GROUPS
   function closeDialogs() {
     [el.createGroupDialog, el.groupInfoDialog].forEach((dialog) => {
       if (dialog.open) {
@@ -983,7 +885,6 @@
     node.dataset.type = type;
   }
 
-  /** People we can pick from, sorted by name. */
   function knownUsers() {
     return [...state.usernames.entries()]
       .map(([id, username]) => ({ id, username }))
@@ -1018,6 +919,7 @@
     el.groupName.focus();
   }
 
+  // Creates the group, then adds each chosen person.
   async function handleCreateGroup(event) {
     event.preventDefault();
     const name = el.groupName.value.trim();
@@ -1032,14 +934,12 @@
     el.createGroupSubmit.disabled = true;
     setDialogMessage(el.createGroupMessage, "Creating…", "info");
     try {
-      // 1) create the group (we become its creator and first member)
       const { group } = await api.createGroup(name);
       const conversation = getOrCreateConversation("group", group.id, group.name);
       conversation.createdBy = group.createdBy;
       conversation.memberCount = 1;
-      conversation.loaded = true; // brand new, nothing to load
+      conversation.loaded = true;
 
-      // 2) add each chosen person; keep going if one fails
       const failed = [];
       for (const userId of memberIds) {
         try {
@@ -1063,7 +963,6 @@
     }
   }
 
-  /** Shows a one-off notice at the bottom of the open chat. */
   function alertInChat(text) {
     const item = document.createElement("li");
     item.className = "list-placeholder";
@@ -1086,7 +985,7 @@
     await refreshGroupInfo(conversation);
   }
 
-  /** Loads the member list and, for the creator, the "add member" picker. */
+  // Only the creator can add members, so only they see the add form.
   async function refreshGroupInfo(conversation) {
     setDialogMessage(el.groupInfoMessage, "Loading members…", "info");
     try {
@@ -1114,7 +1013,6 @@
         })
       );
 
-      // Only the creator may add people, so only they see the picker.
       const memberIds = new Set(members.map((m) => m.id));
       const candidates = knownUsers().filter((user) => !memberIds.has(user.id));
       const isCreator = conversation.createdBy === state.user.id;
@@ -1145,7 +1043,7 @@
     }
   }
 
-  /** Leaving needs two taps, so nobody leaves a group by accident. */
+  // Leaving needs two taps so nobody leaves by accident.
   async function handleLeaveGroup() {
     const conversation = state.conversations.get(state.activeKey);
     if (!conversation) {
@@ -1168,10 +1066,7 @@
     }
   }
 
-  // ===========================================================================
-  // Start-up
-  // ===========================================================================
-
+  // START-UP: skip the login screen if the session cookie is still valid.
   async function restoreSession() {
     showScreen("loading");
     try {
