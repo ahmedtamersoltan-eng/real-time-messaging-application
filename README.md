@@ -36,8 +36,8 @@ Start the app in development mode:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) for the current Socket.IO
-prototype. Stop the server with `Ctrl+C`. To run it without development watch
+Open [http://localhost:3000/socket-test.html](http://localhost:3000/socket-test.html)
+to try the WebSocket protocol. Stop the server with `Ctrl+C`. To run it without development watch
 mode, use `npm start`.
 
 ## Database
@@ -161,3 +161,49 @@ npm run check
   `package.json` and `package-lock.json`.
 - Run `npm run check` before committing.
 - Do not commit `node_modules`; it is excluded by `.gitignore`.
+## WebSocket protocol (Socket.IO)
+
+The second protocol keeps one Socket.IO connection open per browser tab, so the
+server can push messages instantly instead of waiting for the client to ask.
+
+- **Login:** the connection uses the same `chat_session` cookie as REST. Without
+  a valid session, the connection is refused with `AUTH_REQUIRED`.
+- **Message format:** the same fields as REST (`id`, `recipientId` or `groupId`,
+  `body`), checked by `shared/message.js` with the same rules and error codes.
+- **Delivery:** each connection joins the room `user:<userId>`, and a message is
+  sent only to its receiver's room. Messages are saved before they are pushed,
+  and a retry with the same `id` is not saved twice.
+- **Cross-protocol:** `server/messages/message-store.js` announces every new
+  message. Messages sent over WebSocket are pushed immediately; messages saved
+  through REST are picked up within 500 ms.
+- **Heartbeat:** the server pings each client every 10 seconds and closes a
+  connection that does not answer within 5 seconds, so dropped phones are marked
+  offline without affecting other clients.
+
+| Direction | Event | Data |
+| --- | --- | --- |
+| client → server | `message:send` | `{ id, recipientId, body }` or `{ id, groupId, body }`. The acknowledgement is `{ ok: true, message, duplicate }` or `{ ok: false, error: { code, message } }`. |
+| server → client | `message:new` | A message in the same format as REST responses. |
+| server → client | `presence:list` | `{ users: [{ userId, username }] }`, sent right after connecting. |
+| server → client | `presence` | `{ userId, username, online }` |
+
+The browser client is in `public/socket-client.js`. Load
+`/socket.io/socket.io.js`, `/rest-client.js` and `/socket-client.js`, then:
+
+```js
+const chat = new SocketChatClient();
+chat.onStatus((status) => showConnection(status.connected));
+chat.onMessage((message) => renderMessage(message));
+chat.onPresence((user) => updateOnlineList(user));
+chat.connect();
+const sent = await chat.sendMessage({ id: chat.createMessageId(), recipientId, body });
+```
+
+**Testing on phones:** run `npm run dev`. The server prints the laptop's Wi-Fi
+address. On each device on the same Wi-Fi, open
+`http://<that address>:3000/socket-test.html` and log in as a different user. On
+macOS, allow incoming connections for Node if asked.
+
+**Metrics:** `app.locals.socketProtocol.getMetrics()` returns
+`{ activeConnections, onlineUsers, messagesIn, messagesOut, bytesIn, bytesOut, timestamp }`.
+Compare two readings to get messages per second and bytes per second.
