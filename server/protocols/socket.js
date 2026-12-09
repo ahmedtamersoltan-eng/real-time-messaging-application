@@ -24,20 +24,23 @@ function setupSocketProtocol(io, db, store) {
     socket.data.user = { id: user.id, username: user.username };
     return next();
   });
-  
+
   const onlineUsers = new Map();
+  const usernames = new Map();
   const metrics = { messagesIn: 0, messagesOut: 0, bytesIn: 0, bytesOut: 0 };
 
   io.on("connection", (socket) => {
-    const userId = socket.data.user.id;
+    const { id: userId, username } = socket.data.user;
     socket.join(`user:${userId}`);
 
     const openConnections = onlineUsers.get(userId) || 0;
     onlineUsers.set(userId, openConnections + 1);
+    usernames.set(userId, username);
     if (openConnections === 0) {
-      socket.broadcast.emit("presence", { userId, online: true });
+      socket.broadcast.emit("presence", { userId, username, online: true });
     }
-    socket.emit("presence:list", { userIds: [...onlineUsers.keys()] });
+    const users = [...usernames].map(([id, name]) => ({ userId: id, username: name }));
+    socket.emit("presence:list", { users });
 
     socket.on("message:send", (input, ack) => handleSend(socket, input, ack));
 
@@ -48,7 +51,8 @@ function setupSocketProtocol(io, db, store) {
         return;
       }
       onlineUsers.delete(userId);
-      io.emit("presence", { userId, online: false });
+      usernames.delete(userId);
+      io.emit("presence", { userId, username, online: false });
     });
   });
 

@@ -30,9 +30,9 @@
       this.socket.on("presence", (event) => {
         this.notify(this.presenceHandlers, event);
       });
-      this.socket.on("presence:list", ({ userIds }) => {
-        for (const userId of userIds) {
-          this.notify(this.presenceHandlers, { userId, online: true });
+            this.socket.on("presence:list", ({ users }) => {
+        for (const user of users) {
+          this.notify(this.presenceHandlers, { ...user, online: true });
         }
       });
 
