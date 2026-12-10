@@ -2,6 +2,7 @@ const express = require("express");
 
 const { createMetrics } = require("./metrics");
 const { createHttpMetrics } = require("./http-metrics");
+const { attachSocketMetrics } = require("./socket-metrics");
 
 // One shared instance, so REST and WebSocket add to the same numbers.
 const metrics = createMetrics();
@@ -25,4 +26,4 @@ function createMetricsRouter(metricsStore, httpMetrics) {
   return router;
 }
 
-module.exports = { metrics, createMetrics, createHttpMetrics, createMetricsRouter };
+module.exports = { metrics, createMetrics, createHttpMetrics, createMetricsRouter, attachSocketMetrics };

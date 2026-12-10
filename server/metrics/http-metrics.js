@@ -24,7 +24,8 @@ function chunkBytes(chunk, encoding) {
   return Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk, encoding);
 }
 
-function createHttpMetrics(metrics, db, { now = Date.now } = {}) {
+// deliveredOver(userId) says which protocol a recipient uses, so delivery latency goes in the right column.
+function createHttpMetrics(metrics, db, { now = Date.now, deliveredOver = () => "rest" } = {}) {
   const clients = new Map();
 
   const findSessionUser = db.prepare(
@@ -72,7 +73,7 @@ function createHttpMetrics(metrics, db, { now = Date.now } = {}) {
       return null;
     }
     const row = findPendingDelivery.get(messageId, session.user_id);
-    return row && row.status !== "delivered" ? row : null;
+    return row && row.status !== "delivered" ? { ...row, userId: session.user_id } : null;
   }
 
   // Measures every /api request on its way in and out, without changing any route.
@@ -137,7 +138,7 @@ function createHttpMetrics(metrics, db, { now = Date.now } = {}) {
       if (pendingDelivery && res.statusCode === 200) {
         const latency = finishedAt - pendingDelivery.createdAt;
         if (latency <= MAX_DELIVERY_LATENCY_MS) {
-          metrics.recordLatency("rest", "delivery", latency);
+          metrics.recordLatency(deliveredOver(pendingDelivery.userId), "delivery", latency);
         }
       }
 

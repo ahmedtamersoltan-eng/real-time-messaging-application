@@ -64,6 +64,11 @@ function createPresence({ now = Date.now } = {}) {
 
     isOnline,
 
+    hasSocket(userId) {
+      const user = users.get(userId);
+      return Boolean(user) && user.sockets > 0;
+    },
+
     onlineUserIds() {
       return [...users.keys()].filter(isOnline);
     }
