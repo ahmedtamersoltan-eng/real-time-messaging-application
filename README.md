@@ -207,3 +207,62 @@ macOS, allow incoming connections for Node if asked.
 **Metrics:** `app.locals.socketProtocol.getMetrics()` returns
 `{ activeConnections, onlineUsers, messagesIn, messagesOut, bytesIn, bytesOut, timestamp }`.
 Compare two readings to get messages per second and bytes per second.
+
+## Web UI
+
+Open `http://localhost:3000` (or the Wi-Fi address the server prints) on a phone or
+laptop. The UI is `public/index.html`, `public/ui.js` and `public/styles.css`.
+
+- **Login / register**, with the session kept in the login cookie.
+- **Chats and Groups tabs** with a separate chat log for each person and group,
+  the last message, and unread counts.
+- **Groups:** create a group and pick members, group chat with sender names, and an
+  Info screen with the member list, Add member (creator only) and Leave.
+- **Message status** on your own messages: 🕓 pending, ✓ sent (saved by the server),
+  ✓✓ delivered (the recipient's app acknowledged it). A failed message can be
+  tapped to retry; the retry reuses the same message id, so it is never saved twice.
+- **Online / offline:** a dot on each person, and online/offline in a private chat.
+- **Protocol switch** in the top bar:
+  - **REST** sends with `POST /api/messages` and receives with long polling.
+  - **WebSocket** sends with `message:send` and receives `message:new` through
+    `SocketChatClient`. After every (re)connect the UI fetches anything it missed,
+    so switching protocols or losing Wi-Fi does not lose messages.
+
+  The choice is remembered on that device. History, the people list and groups use
+  REST in both modes.
+
+### Users API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/users` | Everyone except you: `{ users: [{ id, username, online }] }`. |
+| `GET` | `/api/users/online` | Ids of users online right now: `{ online: [...] }`. |
+
+A user is online while their app has a long poll or a WebSocket open, or made a
+request in the last 10 seconds. Logging out or closing the last socket makes them
+offline straight away. The presence tracker is in `server/presence/presence.js`.
+
+## Metrics dashboard
+
+Open `http://localhost:3000/dashboard.html`. It updates every second and compares
+the two protocols:
+
+- active connections (open long polls for REST, open sockets for WebSocket)
+- messages per second and bytes per second (REST bytes include HTTP headers)
+- delivery latency: message saved → recipient's app acknowledged it
+- send time: the server's time to accept and confirm a message
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/metrics` | Live numbers for `rest` and `ws`, with the last 60 seconds of history. |
+| `POST` | `/api/metrics/reset` | Clears the numbers before a measurement. |
+
+The code is in `server/metrics/`: `http-metrics.js` measures REST requests and
+`socket-metrics.js` measures sockets, without changing any route or the socket protocol.
+
+**To compare the protocols:** put every user on REST, press **Reset numbers**, send
+some messages and note the totals table. Then do the same with every user on
+WebSocket.
+
+**Windows:** if `npm ci` fails while building `better-sqlite3`, use Node 22 LTS and
+run "Install Additional Tools for Node.js" from the Start menu, then try again.
