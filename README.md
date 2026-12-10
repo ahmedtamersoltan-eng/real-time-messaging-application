@@ -36,8 +36,8 @@ Start the app in development mode:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) for the current Socket.IO
-prototype. Stop the server with `Ctrl+C`. To run it without development watch
+Open [http://localhost:3000/socket-test.html](http://localhost:3000/socket-test.html)
+to try the WebSocket protocol. Stop the server with `Ctrl+C`. To run it without development watch
 mode, use `npm start`.
 
 ## Database
@@ -161,3 +161,108 @@ npm run check
   `package.json` and `package-lock.json`.
 - Run `npm run check` before committing.
 - Do not commit `node_modules`; it is excluded by `.gitignore`.
+## WebSocket protocol (Socket.IO)
+
+The second protocol keeps one Socket.IO connection open per browser tab, so the
+server can push messages instantly instead of waiting for the client to ask.
+
+- **Login:** the connection uses the same `chat_session` cookie as REST. Without
+  a valid session, the connection is refused with `AUTH_REQUIRED`.
+- **Message format:** the same fields as REST (`id`, `recipientId` or `groupId`,
+  `body`), checked by `shared/message.js` with the same rules and error codes.
+- **Delivery:** each connection joins the room `user:<userId>`, and a message is
+  sent only to its receiver's room. Messages are saved before they are pushed,
+  and a retry with the same `id` is not saved twice.
+- **Cross-protocol:** `server/messages/message-store.js` announces every new
+  message. Messages sent over WebSocket are pushed immediately; messages saved
+  through REST are picked up within 500 ms.
+- **Heartbeat:** the server pings each client every 10 seconds and closes a
+  connection that does not answer within 5 seconds, so dropped phones are marked
+  offline without affecting other clients.
+
+| Direction | Event | Data |
+| --- | --- | --- |
+| client → server | `message:send` | `{ id, recipientId, body }` or `{ id, groupId, body }`. The acknowledgement is `{ ok: true, message, duplicate }` or `{ ok: false, error: { code, message } }`. |
+| server → client | `message:new` | A message in the same format as REST responses. |
+| server → client | `presence:list` | `{ users: [{ userId, username }] }`, sent right after connecting. |
+| server → client | `presence` | `{ userId, username, online }` |
+
+The browser client is in `public/socket-client.js`. Load
+`/socket.io/socket.io.js`, `/rest-client.js` and `/socket-client.js`, then:
+
+```js
+const chat = new SocketChatClient();
+chat.onStatus((status) => showConnection(status.connected));
+chat.onMessage((message) => renderMessage(message));
+chat.onPresence((user) => updateOnlineList(user));
+chat.connect();
+const sent = await chat.sendMessage({ id: chat.createMessageId(), recipientId, body });
+```
+
+**Testing on phones:** run `npm run dev`. The server prints the laptop's Wi-Fi
+address. On each device on the same Wi-Fi, open
+`http://<that address>:3000/socket-test.html` and log in as a different user. On
+macOS, allow incoming connections for Node if asked.
+
+**Metrics:** `app.locals.socketProtocol.getMetrics()` returns
+`{ activeConnections, onlineUsers, messagesIn, messagesOut, bytesIn, bytesOut, timestamp }`.
+Compare two readings to get messages per second and bytes per second.
+
+## Web UI
+
+Open `http://localhost:3000` (or the Wi-Fi address the server prints) on a phone or
+laptop. The UI is `public/index.html`, `public/ui.js` and `public/styles.css`.
+
+- **Login / register**, with the session kept in the login cookie.
+- **Chats and Groups tabs** with a separate chat log for each person and group,
+  the last message, and unread counts.
+- **Groups:** create a group and pick members, group chat with sender names, and an
+  Info screen with the member list, Add member (creator only) and Leave.
+- **Message status** on your own messages: 🕓 pending, ✓ sent (saved by the server),
+  ✓✓ delivered (the recipient's app acknowledged it). A failed message can be
+  tapped to retry; the retry reuses the same message id, so it is never saved twice.
+- **Online / offline:** a dot on each person, and online/offline in a private chat.
+- **Protocol switch** in the top bar:
+  - **REST** sends with `POST /api/messages` and receives with long polling.
+  - **WebSocket** sends with `message:send` and receives `message:new` through
+    `SocketChatClient`. After every (re)connect the UI fetches anything it missed,
+    so switching protocols or losing Wi-Fi does not lose messages.
+
+  The choice is remembered on that device. History, the people list and groups use
+  REST in both modes.
+
+### Users API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/users` | Everyone except you: `{ users: [{ id, username, online }] }`. |
+| `GET` | `/api/users/online` | Ids of users online right now: `{ online: [...] }`. |
+
+A user is online while their app has a long poll or a WebSocket open, or made a
+request in the last 10 seconds. Logging out or closing the last socket makes them
+offline straight away. The presence tracker is in `server/presence/presence.js`.
+
+## Metrics dashboard
+
+Open `http://localhost:3000/dashboard.html`. It updates every second and compares
+the two protocols:
+
+- active connections (open long polls for REST, open sockets for WebSocket)
+- messages per second and bytes per second (REST bytes include HTTP headers)
+- delivery latency: message saved → recipient's app acknowledged it
+- send time: the server's time to accept and confirm a message
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/metrics` | Live numbers for `rest` and `ws`, with the last 60 seconds of history. |
+| `POST` | `/api/metrics/reset` | Clears the numbers before a measurement. |
+
+The code is in `server/metrics/`: `http-metrics.js` measures REST requests and
+`socket-metrics.js` measures sockets, without changing any route or the socket protocol.
+
+**To compare the protocols:** put every user on REST, press **Reset numbers**, send
+some messages and note the totals table. Then do the same with every user on
+WebSocket.
+
+**Windows:** if `npm ci` fails while building `better-sqlite3`, use Node 22 LTS and
+run "Install Additional Tools for Node.js" from the Start menu, then try again.

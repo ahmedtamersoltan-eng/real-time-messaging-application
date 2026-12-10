@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebSocket test</title>
+  </head>
+  <body>
+    <h1>WebSocket test</h1>
+    <p id="status">Not connected</p>
+
+    <form id="login-form">
+      <input id="username" placeholder="username" autocomplete="username" required />
+      <input id="password" type="password" placeholder="password (8+ characters)" required />
+      <button type="submit" value="login">Log in</button>
+      <button type="submit" value="register">Register</button>
+    </form>
+
+    <h2>Online</h2>
+    <ul id="online"></ul>
+
+    <h2>Chat with <span id="partner">nobody (tap a name)</span></h2>
+    <ul id="log"></ul>
+    <form id="send-form">
+      <input id="text" placeholder="message" autocomplete="off" required />
+      <button type="submit">Send</button>
+    </form>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="/rest-client.js"></script>
+    <script src="/socket-client.js"></script>
+    <script>
+      const rest = new RestChatClient();
+      const chat = new SocketChatClient();
+      const online = new Map();
+      let me = null;
+      let partner = null;
+
+      function addLine(text) {
+        const item = document.createElement("li");
+        item.textContent = text;
+        document.querySelector("#log").append(item);
+      }
+
+      function showOnline() {
+        const list = document.querySelector("#online");
+        list.replaceChildren();
+        for (const [userId, username] of online) {
+          if (userId === me.id) {
+            continue;
+          }
+          const button = document.createElement("button");
+          button.textContent = username;
+          button.addEventListener("click", () => {
+            partner = { id: userId, username };
+            document.querySelector("#partner").textContent = username;
+          });
+          const item = document.createElement("li");
+          item.append(button);
+          list.append(item);
+        }
+      }
+
+      chat.onStatus((status) => {
+        document.querySelector("#status").textContent = status.connected
+          ? `Connected as ${me.username}`
+          : `Disconnected (${status.reason})`;
+        if (!status.connected) {
+          online.clear();
+          showOnline();
+        }
+      });
+
+      chat.onPresence(({ userId, username, online: isOnline }) => {
+        if (isOnline) {
+          online.set(userId, username);
+        } else {
+          online.delete(userId);
+        }
+        showOnline();
+      });
+
+      chat.onMessage((message) => {
+        const from = online.get(message.senderId) || "someone";
+        addLine(`${from}: ${message.body}`);
+      });
+
+      document.querySelector("#login-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const username = document.querySelector("#username").value;
+        const password = document.querySelector("#password").value;
+        try {
+          if (event.submitter.value === "register") {
+            await rest.register(username, password);
+          }
+          const result = await rest.login(username, password);
+          me = result.user;
+          chat.connect();
+        } catch (error) {
+          alert(error.message);
+        }
+      });
+
+      document.querySelector("#send-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!partner) {
+          alert("Tap a name in the Online list first.");
+          return;
+        }
+        const body = document.querySelector("#text").value;
+        document.querySelector("#text").value = "";
+        try {
+          await chat.sendMessage({ id: chat.createMessageId(), recipientId: partner.id, body });
+          addLine(`me → ${partner.username}: ${body}`);
+        } catch (error) {
+          alert(error.message);
+        }
+      });
+    </script>
+  </body>
+</html>

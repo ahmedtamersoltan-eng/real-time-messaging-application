@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Server metrics · Real-time Chat</title>
+    <link rel="stylesheet" href="/dashboard.css" />
+  </head>
+
+  <body class="viz-root">
+    <header class="page-header">
+      <div>
+        <h1>Server metrics</h1>
+        <p class="subtle">
+          <span id="live-dot" class="live-dot" aria-hidden="true"></span>
+          <span id="live-text">Connecting…</span>
+          · up <span id="uptime">–</span>
+        </p>
+      </div>
+      <div class="header-actions">
+        <a href="/" class="link">Open chat</a>
+        <button id="reset-button" type="button">Reset numbers</button>
+      </div>
+    </header>
+
+    <main>
+
+      <section class="protocols" aria-label="Live numbers per protocol">
+        <article class="protocol-card" data-protocol="rest">
+          <h2><span class="key" aria-hidden="true"></span> REST + long polling</h2>
+          <p class="waiting" hidden></p>
+          <div class="tiles"></div>
+        </article>
+        <article class="protocol-card" data-protocol="ws">
+          <h2><span class="key" aria-hidden="true"></span> WebSocket</h2>
+          <p class="waiting" hidden>
+            Waiting for the WebSocket server to report.
+          </p>
+          <div class="tiles"></div>
+        </article>
+      </section>
+
+      <section class="charts">
+        <figure class="chart-card">
+          <figcaption>
+            <strong>Messages per second</strong>
+            <span class="subtle">last 60 seconds</span>
+          </figcaption>
+          <div class="legend" data-legend-for="messages"></div>
+          <div class="chart" id="chart-messages"></div>
+        </figure>
+        <figure class="chart-card">
+          <figcaption>
+            <strong>Bytes per second</strong>
+            <span class="subtle">in + out (REST includes HTTP headers) · last 60 seconds</span>
+          </figcaption>
+          <div class="legend" data-legend-for="bytes"></div>
+          <div class="chart" id="chart-bytes"></div>
+        </figure>
+      </section>
+
+      <!-- Same numbers as a table (readable without colours) -->
+      <section class="table-card">
+        <h2>Totals since start or last reset</h2>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Metric</th>
+              <th scope="col">REST</th>
+              <th scope="col">WebSocket</th>
+            </tr>
+          </thead>
+          <tbody id="totals-body"></tbody>
+        </table>
+        <p class="subtle note">
+          Delivery latency = message saved on the server → recipient's app confirmed it (ack).
+          Deliveries over 60 s are skipped because the recipient was offline.
+          Send time = server time to accept and confirm a message.
+          REST bytes include HTTP headers; WebSocket bytes are the message data.
+          For a fair comparison, put every user on one protocol, press Reset, send some messages,
+          then repeat with the other protocol.
+        </p>
+      </section>
+    </main>
+
+    <div id="tooltip" class="tooltip" role="status" hidden></div>
+
+    <script src="/dashboard.js"></script>
+  </body>
+</html>

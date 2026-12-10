@@ -78,6 +78,43 @@
       return this.request("/auth/me");
     }
 
+    listUsers() {
+      return this.request("/users");
+    }
+
+    onlineUsers() {
+      return this.request("/users/online");
+    }
+
+    acknowledge(messageId) {
+      return this.request(`/messages/${encodeURIComponent(messageId)}/ack`, { method: "POST" });
+    }
+
+    listGroups() {
+      return this.request("/groups");
+    }
+
+    createGroup(name) {
+      return this.request("/groups", { method: "POST", body: { name } });
+    }
+
+    groupMembers(groupId) {
+      return this.request(`/groups/${encodeURIComponent(groupId)}/members`);
+    }
+
+    addGroupMember(groupId, userId) {
+      return this.request(`/groups/${encodeURIComponent(groupId)}/members`, {
+        method: "POST",
+        body: { userId }
+      });
+    }
+
+    leaveGroup(groupId) {
+      return this.request(`/groups/${encodeURIComponent(groupId)}/members/me`, {
+        method: "DELETE"
+      });
+    }
+
     sendMessage(message) {
       return this.request("/messages", { method: "POST", body: message });
     }
