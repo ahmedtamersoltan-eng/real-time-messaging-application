@@ -24,6 +24,7 @@ const port = Number(process.env.PORT) || 3000;
 const { createGroupsRouter } = require("./server/groups/group-routes");
 const { createUsersRouter } = require("./server/routes/users");
 const { createPresence, createPresenceMiddleware } = require("./server/presence/presence");
+const { metrics, createHttpMetrics, createMetricsRouter } = require("./server/metrics");
 
 app.locals.db = db;
 // Who is online. The WebSocket server can use app.locals.presence too.
@@ -32,6 +33,10 @@ app.locals.presence = presence;
 app.use(express.json({ limit: "10kb" }));
 app.use(cookieParser());
 app.use(createPresenceMiddleware(presence, db));
+// Measures every /api request for the dashboard (must come before the routes).
+const httpMetrics = createHttpMetrics(metrics, db);
+app.use(httpMetrics.middleware);
+app.use("/api/metrics", createMetricsRouter(metrics, httpMetrics));
 app.use("/api/auth", createAuthRouter(db));
 app.use("/api/messages", createMessagesRouter(db));
 app.use("/api/groups", createGroupsRouter(db));
