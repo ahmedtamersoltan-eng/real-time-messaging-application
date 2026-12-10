@@ -11,6 +11,8 @@
   const POLL_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000];
   const STATUS_REFRESH_MS = 4000;
   const LIST_REFRESH_MS = 30000;
+  const ONLINE_REFRESH_MS = 5000;
+  const PROTOCOL_KEY = "chat:protocol";
 
   const ERROR_MESSAGES = {
     INVALID_CREDENTIALS: "Wrong username or password.",
@@ -34,6 +36,9 @@
 
     conversations: new Map(),
     usernames: new Map(),
+    online: new Set(),
+    protocol: "rest", // "rest" (long polling) or "ws" (WebSocket)
+    receiveGen: 0, // changes whenever receiving restarts, so old loops stop
     activeKey: null,
     listKind: "users",
 
@@ -61,6 +66,7 @@
     meAvatar: document.querySelector("#me-avatar"),
     connection: document.querySelector("#connection-status"),
     logoutButton: document.querySelector("#logout-button"),
+    protocolSelect: document.querySelector("#protocol-select"),
     layout: document.querySelector(".layout"),
     listTabs: document.querySelectorAll(".sidebar .tab"),
     conversationList: document.querySelector("#conversation-list"),
@@ -152,6 +158,7 @@
     state.listKind = "users";
     state.acked.clear();
     state.usernames.clear();
+    state.online.clear();
 
     el.meName.textContent = user.username;
     el.meAvatar.textContent = initial(user.username);
@@ -160,7 +167,8 @@
 
     loadUsers();
     loadGroups();
-    startBackgroundWork(state.session);
+    loadOnline();
+    startBackgroundWork();
   }
 
   function leaveApp(message = "") {
@@ -357,6 +365,7 @@
       }
       for (const user of users) {
         state.usernames.set(user.id, user.username);
+        setOnline(user.id, user.online, false);
         getOrCreateConversation("user", user.id, user.username);
       }
       if (state.activeKey) {
@@ -404,6 +413,45 @@
       } else if (session === state.session && state.listKind === "groups") {
         renderListMessage(`Couldn't load groups. ${describeError(error)}`);
       }
+    }
+  }
+
+  // ONLINE / OFFLINE
+  async function loadOnline() {
+    const session = state.session;
+    try {
+      const { online } = await api.onlineUsers();
+      if (session !== state.session) {
+        return;
+      }
+      state.online = new Set(online);
+      // Someone online we haven't seen yet (just registered): load the list now.
+      if (online.some((id) => !state.usernames.has(id))) {
+        loadUsers();
+      }
+      renderPresence();
+    } catch {
+      // try again on the next refresh
+    }
+  }
+
+  // Also the place for WebSocket presence events: setOnline(userId, true/false).
+  function setOnline(userId, online, render = true) {
+    if (online) {
+      state.online.add(userId);
+    } else {
+      state.online.delete(userId);
+    }
+    if (render) {
+      renderPresence();
+    }
+  }
+
+  function renderPresence() {
+    renderConversationList();
+    const active = state.conversations.get(state.activeKey);
+    if (active && active.kind === "user") {
+      showChat(active);
     }
   }
 
@@ -506,8 +554,11 @@
     }
 
     try {
-      // 201 = new message, 200 = already saved (a retry).
-      const result = await api.sendMessage(payload);
+      // REST: 201 = new message, 200 = already saved (a retry). WebSocket answers the same way.
+      const result =
+        state.protocol === "ws"
+          ? await getSocketClient().sendMessage(payload)
+          : await api.sendMessage(payload);
       mergeMessage(conversation, fromServer(result.message));
     } catch (error) {
       if (error.status === 401) {
@@ -532,18 +583,17 @@
   }
 
   // RECEIVING (long polling)
-  function startBackgroundWork(session) {
-    pollLoop(session);
+  function startBackgroundWork() {
+    startReceiving();
     state.timers.push(setInterval(refreshOpenChatStatuses, STATUS_REFRESH_MS));
     state.timers.push(setInterval(loadUsers, LIST_REFRESH_MS));
     state.timers.push(setInterval(loadGroups, LIST_REFRESH_MS));
+    state.timers.push(setInterval(loadOnline, ONLINE_REFRESH_MS));
   }
 
   function stopBackgroundWork() {
     state.session += 1;
-    if (state.pollAbort) {
-      state.pollAbort.abort();
-    }
+    stopReceiving();
     state.timers.forEach(clearInterval);
     state.timers = [];
   }
@@ -565,11 +615,12 @@
   }
 
   // Keeps one request open; the server answers when a message arrives, then we ask again.
-  async function pollLoop(session) {
+  async function pollLoop(session, gen) {
+    const current = () => session === state.session && gen === state.receiveGen;
     let failures = 0;
     let needStartCursor = true;
 
-    while (session === state.session) {
+    while (current()) {
       try {
         if (needStartCursor) {
           state.cursor = await findStartCursor(session);
@@ -578,8 +629,12 @@
         }
 
         state.pollAbort = new AbortController();
-        const result = await api.poll(state.cursor, { signal: state.pollAbort.signal });
-        if (session !== state.session) {
+        // After a failure, ask once without waiting so we know straight away that we're back.
+        const options = failures
+          ? { signal: state.pollAbort.signal, timeoutMs: 0 }
+          : { signal: state.pollAbort.signal };
+        const result = await api.poll(state.cursor, options);
+        if (!current()) {
           return;
         }
 
@@ -589,7 +644,7 @@
         failures = 0;
         setConnection(true);
       } catch (error) {
-        if (session !== state.session || error.name === "AbortError") {
+        if (!current() || error.name === "AbortError") {
           return;
         }
         if (error.status === 401) {
@@ -601,6 +656,106 @@
         failures += 1;
         await sleep(delay);
       }
+    }
+  }
+
+  // PROTOCOL SWITCH: REST (long polling) or WebSocket (Member 1's SocketChatClient)
+  let socketClient = null;
+
+  function getSocketClient() {
+    if (!socketClient) {
+      socketClient = new SocketChatClient();
+      socketClient.onMessage((message) => {
+        if (state.user && state.protocol === "ws") {
+          receive(fromServer(message));
+          rememberCursor(message.cursor);
+        }
+      });
+      socketClient.onPresence(({ userId, online }) => {
+        if (state.user && userId !== state.user.id) {
+          setOnline(userId, online);
+          if (online && !state.usernames.has(userId)) {
+            loadUsers();
+          }
+        }
+      });
+      socketClient.onStatus(({ connected, reason }) => {
+        if (!state.user || state.protocol !== "ws") {
+          return;
+        }
+        if (reason === "AUTH_REQUIRED") {
+          leaveApp("Your session expired. Please log in again.");
+          return;
+        }
+        setConnection(connected);
+        if (connected) {
+          catchUp(state.session, state.receiveGen);
+        }
+      });
+    }
+    return socketClient;
+  }
+
+  function startReceiving() {
+    state.receiveGen += 1;
+    setConnection(false);
+    if (state.protocol === "ws") {
+      getSocketClient().connect();
+    } else {
+      pollLoop(state.session, state.receiveGen);
+    }
+  }
+
+  function stopReceiving() {
+    state.receiveGen += 1;
+    if (state.pollAbort) {
+      state.pollAbort.abort();
+    }
+    if (socketClient) {
+      socketClient.disconnect();
+    }
+  }
+
+  function setProtocol(protocol) {
+    if (protocol === state.protocol) {
+      return;
+    }
+    state.protocol = protocol;
+    storage.set(PROTOCOL_KEY, protocol);
+    if (state.user) {
+      stopReceiving();
+      startReceiving();
+    }
+  }
+
+  // After the socket (re)connects, fetch anything that arrived while it was down.
+  async function catchUp(session, gen) {
+    const current = () => session === state.session && gen === state.receiveGen;
+    try {
+      if (!state.cursor) {
+        state.cursor = await findStartCursor(session);
+      }
+      let hasMore = true;
+      while (hasMore && current()) {
+        const page = await api.poll(state.cursor, { timeoutMs: 0 });
+        if (!current()) {
+          return;
+        }
+        page.messages.forEach((message) => receive(fromServer(message)));
+        rememberCursor(page.nextCursor);
+        hasMore = page.hasMore;
+      }
+    } catch (error) {
+      if (error.status === 401) {
+        leaveApp("Your session expired. Please log in again.");
+      }
+    }
+  }
+
+  function rememberCursor(cursor) {
+    if (Number.isSafeInteger(cursor) && cursor > state.cursor) {
+      state.cursor = cursor;
+      storage.set(cursorKey(), String(cursor));
     }
   }
 
@@ -682,8 +837,15 @@
       el.chatTitle.textContent = conversation.title;
       el.chatAvatar.textContent = initial(conversation.title);
       el.chatAvatar.classList.toggle("group", isGroup);
-      el.chatSubtitle.textContent =
-        isGroup && conversation.memberCount ? `${conversation.memberCount} members` : "";
+      const online = !isGroup && state.online.has(conversation.id);
+      el.chatSubtitle.textContent = isGroup
+        ? conversation.memberCount
+          ? `${conversation.memberCount} members`
+          : ""
+        : online
+          ? "online"
+          : "offline";
+      el.chatSubtitle.classList.toggle("online", online);
       el.groupInfoButton.hidden = !isGroup;
     }
   }
@@ -748,6 +910,14 @@
     const avatar = document.createElement("span");
     avatar.className = conversation.kind === "group" ? "avatar group" : "avatar";
     avatar.textContent = initial(conversation.title);
+    if (conversation.kind === "user") {
+      const online = state.online.has(conversation.id);
+      const dot = document.createElement("span");
+      dot.className = online ? "presence-dot online" : "presence-dot";
+      dot.title = online ? "online" : "offline";
+      dot.setAttribute("aria-label", dot.title);
+      avatar.append(dot);
+    }
 
     const text = document.createElement("span");
     text.className = "conversation-text";
@@ -1099,6 +1269,10 @@
     button.addEventListener("click", () => button.closest("dialog").close());
   });
   window.addEventListener("online", retryFailedMessages);
+
+  state.protocol = storage.get(PROTOCOL_KEY) === "ws" ? "ws" : "rest";
+  el.protocolSelect.value = state.protocol;
+  el.protocolSelect.addEventListener("change", () => setProtocol(el.protocolSelect.value));
 
   setAuthMode("login");
   restoreSession();

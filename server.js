@@ -23,14 +23,26 @@ const store = createMessageStore(db);
 const port = Number(process.env.PORT) || 3000;
 const { createGroupsRouter } = require("./server/groups/group-routes");
 const { createUsersRouter } = require("./server/routes/users");
+const { createPresence, createPresenceMiddleware } = require("./server/presence/presence");
+const { metrics, createHttpMetrics, createMetricsRouter, attachSocketMetrics } = require("./server/metrics");
 
 app.locals.db = db;
+// Who is online. The WebSocket server can use app.locals.presence too.
+const presence = createPresence();
+app.locals.presence = presence;
 app.use(express.json({ limit: "10kb" }));
 app.use(cookieParser());
+app.use(createPresenceMiddleware(presence, db));
+// Measures every /api request for the dashboard (must come before the routes).
+const httpMetrics = createHttpMetrics(metrics, db, {
+  deliveredOver: (userId) => (presence.hasSocket(userId) ? "ws" : "rest")
+});
+app.use(httpMetrics.middleware);
+app.use("/api/metrics", createMetricsRouter(metrics, httpMetrics));
 app.use("/api/auth", createAuthRouter(db));
 app.use("/api/messages", createMessagesRouter(db));
 app.use("/api/groups", createGroupsRouter(db));
-app.use("/api/users", createUsersRouter(db));
+app.use("/api/users", createUsersRouter(db, presence));
 app.use(express.static(path.join(__dirname, "public")));
 
 app.use((error, req, res, next) => {
@@ -52,6 +64,14 @@ app.use((error, req, res, next) => {
 
 const socketProtocol = setupSocketProtocol(io, db, store);
 app.locals.socketProtocol = socketProtocol;
+
+// WebSocket users count as online while their socket is connected.
+io.on("connection", (socket) => {
+  const userId = socket.data.user.id;
+  presence.socketConnected(userId);
+  socket.on("disconnect", () => presence.socketDisconnected(userId));
+});
+attachSocketMetrics(io, metrics);
 
 server.on("close", () => {
   store.close();

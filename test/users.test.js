@@ -47,7 +47,7 @@ test("lists other users without private fields and requires login", async (t) =>
   const body = await response.json();
 
   assert.deepEqual(body.users, [
-    { id: ids.bob, username: "bob" },
-    { id: ids.cara, username: "cara" }
+    { id: ids.bob, username: "bob", online: false },
+    { id: ids.cara, username: "cara", online: false }
   ]);
 });

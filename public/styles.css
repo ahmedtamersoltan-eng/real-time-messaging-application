@@ -634,3 +634,27 @@ button.danger {
 .dialog-actions .primary {
   width: auto;
 }
+
+/* Online / offline */
+.avatar {
+  position: relative;
+}
+
+.presence-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--offline);
+  border: 2px solid var(--surface);
+}
+
+.presence-dot.online {
+  background: var(--online);
+}
+
+.chat-subtitle.online {
+  color: var(--online);
+}

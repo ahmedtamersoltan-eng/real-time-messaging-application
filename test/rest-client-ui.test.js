@@ -21,6 +21,12 @@ test("listUsers reads GET /api/users", async () => {
   assert.deepEqual(requests, [{ url: "/api/users", method: "GET" }]);
 });
 
+test("onlineUsers reads GET /api/users/online", async () => {
+  const { client, requests } = recordingClient();
+  await client.onlineUsers();
+  assert.deepEqual(requests, [{ url: "/api/users/online", method: "GET" }]);
+});
+
 test("acknowledge posts to the message's ack route", async () => {
   const { client, requests } = recordingClient();
   await client.acknowledge("c04e5749-e987-47ed-a4a0-ddb53f5c2ae3");
