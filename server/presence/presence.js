@@ -51,7 +51,10 @@ function createPresence({ now = Date.now } = {}) {
       const user = users.get(userId);
       if (user) {
         user.sockets = Math.max(0, user.sockets - 1);
-        user.lastSeen = now();
+        // Last socket closed and no long poll open: offline straight away.
+        if (user.sockets === 0 && user.openPolls === 0) {
+          user.lastSeen = 0;
+        }
       }
     },
 

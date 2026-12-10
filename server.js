@@ -58,6 +58,13 @@ app.use((error, req, res, next) => {
 const socketProtocol = setupSocketProtocol(io, db, store);
 app.locals.socketProtocol = socketProtocol;
 
+// WebSocket users count as online while their socket is connected.
+io.on("connection", (socket) => {
+  const userId = socket.data.user.id;
+  presence.socketConnected(userId);
+  socket.on("disconnect", () => presence.socketDisconnected(userId));
+});
+
 server.on("close", () => {
   store.close();
   db.close();

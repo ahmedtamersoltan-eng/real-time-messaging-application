@@ -28,8 +28,11 @@ test("a user is online while polling or connected, and goes offline after the wi
   clock += ONLINE_WINDOW_MS * 3;
   assert.deepEqual(presence.onlineUserIds(), ["cara"]);
   presence.socketDisconnected("cara");
-  presence.loggedOut("cara");
-  assert.equal(presence.isOnline("cara"), false, "logging out is immediate");
+  assert.equal(presence.isOnline("cara"), false, "closing the last socket is immediate");
+
+  presence.socketConnected("dan");
+  presence.loggedOut("dan");
+  assert.equal(presence.isOnline("dan"), false, "logging out is immediate");
 });
 
 test("GET /api/users and /api/users/online report who is online", async (t) => {

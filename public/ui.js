@@ -425,6 +425,10 @@
         return;
       }
       state.online = new Set(online);
+      // Someone online we haven't seen yet (just registered): load the list now.
+      if (online.some((id) => !state.usernames.has(id))) {
+        loadUsers();
+      }
       renderPresence();
     } catch {
       // try again on the next refresh
@@ -665,6 +669,14 @@
         if (state.user && state.protocol === "ws") {
           receive(fromServer(message));
           rememberCursor(message.cursor);
+        }
+      });
+      socketClient.onPresence(({ userId, online }) => {
+        if (state.user && userId !== state.user.id) {
+          setOnline(userId, online);
+          if (online && !state.usernames.has(userId)) {
+            loadUsers();
+          }
         }
       });
       socketClient.onStatus(({ connected, reason }) => {
