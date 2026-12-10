@@ -82,6 +82,10 @@
       return this.request("/users");
     }
 
+    onlineUsers() {
+      return this.request("/users/online");
+    }
+
     acknowledge(messageId) {
       return this.request(`/messages/${encodeURIComponent(messageId)}/ack`, { method: "POST" });
     }

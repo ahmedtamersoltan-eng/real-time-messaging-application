@@ -11,6 +11,7 @@
   const POLL_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000];
   const STATUS_REFRESH_MS = 4000;
   const LIST_REFRESH_MS = 30000;
+  const ONLINE_REFRESH_MS = 5000;
 
   const ERROR_MESSAGES = {
     INVALID_CREDENTIALS: "Wrong username or password.",
@@ -34,6 +35,7 @@
 
     conversations: new Map(),
     usernames: new Map(),
+    online: new Set(),
     activeKey: null,
     listKind: "users",
 
@@ -152,6 +154,7 @@
     state.listKind = "users";
     state.acked.clear();
     state.usernames.clear();
+    state.online.clear();
 
     el.meName.textContent = user.username;
     el.meAvatar.textContent = initial(user.username);
@@ -160,6 +163,7 @@
 
     loadUsers();
     loadGroups();
+    loadOnline();
     startBackgroundWork(state.session);
   }
 
@@ -357,6 +361,7 @@
       }
       for (const user of users) {
         state.usernames.set(user.id, user.username);
+        setOnline(user.id, user.online, false);
         getOrCreateConversation("user", user.id, user.username);
       }
       if (state.activeKey) {
@@ -404,6 +409,41 @@
       } else if (session === state.session && state.listKind === "groups") {
         renderListMessage(`Couldn't load groups. ${describeError(error)}`);
       }
+    }
+  }
+
+  // ONLINE / OFFLINE
+  async function loadOnline() {
+    const session = state.session;
+    try {
+      const { online } = await api.onlineUsers();
+      if (session !== state.session) {
+        return;
+      }
+      state.online = new Set(online);
+      renderPresence();
+    } catch {
+      // try again on the next refresh
+    }
+  }
+
+  // Also the place for WebSocket presence events: setOnline(userId, true/false).
+  function setOnline(userId, online, render = true) {
+    if (online) {
+      state.online.add(userId);
+    } else {
+      state.online.delete(userId);
+    }
+    if (render) {
+      renderPresence();
+    }
+  }
+
+  function renderPresence() {
+    renderConversationList();
+    const active = state.conversations.get(state.activeKey);
+    if (active && active.kind === "user") {
+      showChat(active);
     }
   }
 
@@ -537,6 +577,7 @@
     state.timers.push(setInterval(refreshOpenChatStatuses, STATUS_REFRESH_MS));
     state.timers.push(setInterval(loadUsers, LIST_REFRESH_MS));
     state.timers.push(setInterval(loadGroups, LIST_REFRESH_MS));
+    state.timers.push(setInterval(loadOnline, ONLINE_REFRESH_MS));
   }
 
   function stopBackgroundWork() {
@@ -682,8 +723,15 @@
       el.chatTitle.textContent = conversation.title;
       el.chatAvatar.textContent = initial(conversation.title);
       el.chatAvatar.classList.toggle("group", isGroup);
-      el.chatSubtitle.textContent =
-        isGroup && conversation.memberCount ? `${conversation.memberCount} members` : "";
+      const online = !isGroup && state.online.has(conversation.id);
+      el.chatSubtitle.textContent = isGroup
+        ? conversation.memberCount
+          ? `${conversation.memberCount} members`
+          : ""
+        : online
+          ? "online"
+          : "offline";
+      el.chatSubtitle.classList.toggle("online", online);
       el.groupInfoButton.hidden = !isGroup;
     }
   }
@@ -748,6 +796,14 @@
     const avatar = document.createElement("span");
     avatar.className = conversation.kind === "group" ? "avatar group" : "avatar";
     avatar.textContent = initial(conversation.title);
+    if (conversation.kind === "user") {
+      const online = state.online.has(conversation.id);
+      const dot = document.createElement("span");
+      dot.className = online ? "presence-dot online" : "presence-dot";
+      dot.title = online ? "online" : "offline";
+      dot.setAttribute("aria-label", dot.title);
+      avatar.append(dot);
+    }
 
     const text = document.createElement("span");
     text.className = "conversation-text";
