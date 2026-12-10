@@ -23,14 +23,19 @@ const store = createMessageStore(db);
 const port = Number(process.env.PORT) || 3000;
 const { createGroupsRouter } = require("./server/groups/group-routes");
 const { createUsersRouter } = require("./server/routes/users");
+const { createPresence, createPresenceMiddleware } = require("./server/presence/presence");
 
 app.locals.db = db;
+// Who is online. The WebSocket server can use app.locals.presence too.
+const presence = createPresence();
+app.locals.presence = presence;
 app.use(express.json({ limit: "10kb" }));
 app.use(cookieParser());
+app.use(createPresenceMiddleware(presence, db));
 app.use("/api/auth", createAuthRouter(db));
 app.use("/api/messages", createMessagesRouter(db));
 app.use("/api/groups", createGroupsRouter(db));
-app.use("/api/users", createUsersRouter(db));
+app.use("/api/users", createUsersRouter(db, presence));
 app.use(express.static(path.join(__dirname, "public")));
 
 app.use((error, req, res, next) => {
