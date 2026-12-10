@@ -68,7 +68,7 @@
           <span class="sr-only">Protocol</span>
           <select id="protocol-select">
             <option value="rest">REST</option>
-            <option value="ws" disabled>WebSocket</option>
+            <option value="ws">WebSocket</option>
           </select>
         </label>
 
@@ -166,8 +166,10 @@
 
     <div id="loading-screen" class="screen loading">Loading…</div>
 
-    <!-- rest-client.js must load before ui.js -->
+    <!-- The protocol clients must load before ui.js -->
+    <script src="/socket.io/socket.io.js"></script>
     <script src="/rest-client.js"></script>
+    <script src="/socket-client.js"></script>
     <script src="/ui.js"></script>
   </body>
 </html>
