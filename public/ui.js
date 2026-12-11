@@ -46,7 +46,7 @@
     session: 0,
     pollAbort: null,
     timers: [],
-
+    sending: new Set(),
     acked: new Set()
   };
 
@@ -141,7 +141,73 @@
     }
   };
   const cursorKey = () => `chat:cursor:${state.user.id}`;
+  // Store messages that have not been delivered yet.
+const outboxKey = () => `chat:outbox:${state.user.id}`;
 
+function readOutbox() {
+  try {
+    const saved = storage.get(outboxKey());
+    const queue = JSON.parse(saved || "[]");
+    return Array.isArray(queue) ? queue : [];
+  } catch (error) {
+    console.error("[Outbox] Could not read queue:", error);
+    return [];
+  }
+}
+
+function saveOutbox(queue) {
+  storage.set(outboxKey(), JSON.stringify(queue));
+  return true;
+}
+
+function addToOutbox(message) {
+  const queue = readOutbox();
+
+  if (!queue.some((item) => item.id === message.id)) {
+    queue.push({
+      id: message.id,
+      senderId: message.senderId,
+      recipientId: message.recipientId,
+      groupId: message.groupId,
+      body: message.body,
+      createdAt: message.createdAt
+    });
+  }
+
+  return saveOutbox(queue);
+}
+
+function removeFromOutbox(messageId) {
+  const queue = readOutbox().filter((item) => item.id !== messageId);
+  return saveOutbox(queue);
+}
+function restoreOutboxForConversation(conversation) {
+  const queue = readOutbox();
+  console.log("[DEBUG] Restoring outbox:", {
+  currentUser: state.user?.id,
+  conversationId: conversation.id,
+  conversationKind: conversation.kind,
+  queue
+});
+
+  for (const item of queue) {
+    const belongsToConversation = item.groupId
+      ? conversation.kind === "group" &&
+        String(item.groupId) === String(conversation.id)
+      : conversation.kind === "user" &&
+        String(item.recipientId) === String(conversation.id);
+
+    if (!belongsToConversation) {
+      continue;
+    }
+
+    mergeMessage(conversation, {
+      ...item,
+      status: "failed",
+      error: "Message not sent yet. Waiting to retry."
+    });
+  }
+}
   // SCREENS
   function showScreen(name) {
     el.loadingScreen.hidden = name !== "loading";
@@ -502,6 +568,8 @@
         return;
       }
     }
+       restoreOutboxForConversation(conversation);
+
     if (state.activeKey === key) {
       renderMessages(conversation);
     }
@@ -541,46 +609,75 @@
     await deliver(conversation, message);
   }
 
-  async function deliver(conversation, message) {
+  
+async function deliver(conversation, message) {
+  if (state.sending.has(message.id)) {
+    return;
+  }
+
+  state.sending.add(message.id);
+
+  try {
+    // Save locally before attempting network delivery.
+    if (!addToOutbox(message)) {
+      message.status = "failed";
+      message.error = "Could not save message locally.";
+      renderIfActive(conversation);
+      return;
+    }
+
     message.status = "pending";
     message.error = "";
     renderIfActive(conversation);
 
-    const payload = { id: message.id, body: message.body };
+    const payload = {
+      id: message.id,
+      body: message.body
+    };
+
     if (message.groupId) {
       payload.groupId = message.groupId;
     } else {
       payload.recipientId = message.recipientId;
     }
 
-    try {
-      // REST: 201 = new message, 200 = already saved (a retry). WebSocket answers the same way.
-      const result =
-        state.protocol === "ws"
-          ? await getSocketClient().sendMessage(payload)
-          : await api.sendMessage(payload);
-      mergeMessage(conversation, fromServer(result.message));
-    } catch (error) {
-      if (error.status === 401) {
-        leaveApp("Your session expired. Please log in again.");
-        return;
-      }
-      message.status = "failed";
-      message.error = describeError(error);
+    const result =
+      state.protocol === "ws"
+        ? await getSocketClient().sendMessage(payload)
+        : await api.sendMessage(payload);
+
+    mergeMessage(conversation, fromServer(result.message));
+    removeFromOutbox(message.id);
+
+  } catch (error) {
+    if (error.status === 401) {
+      leaveApp("Your session expired. Please log in again.");
+      return;
     }
+
+    message.status = "failed";
+    message.error = describeError(error);
+
+  } finally {
+    state.sending.delete(message.id);
     renderIfActive(conversation);
+    renderConversationList();
   }
+}
+
 
   // When the connection comes back, resend failed messages.
   function retryFailedMessages() {
-    for (const conversation of state.conversations.values()) {
-      for (const message of conversation.messages) {
-        if (message.status === "failed") {
-          deliver(conversation, message);
-        }
+  for (const conversation of state.conversations.values()) {
+    restoreOutboxForConversation(conversation);
+
+    for (const message of conversation.messages) {
+      if (message.status === "failed") {
+        deliver(conversation, message);
       }
     }
   }
+}
 
   // RECEIVING (long polling)
   function startBackgroundWork() {
