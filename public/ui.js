@@ -46,7 +46,7 @@
     session: 0,
     pollAbort: null,
     timers: [],
-
+    sending: new Set(),
     acked: new Set()
   };
 
@@ -125,28 +125,23 @@
     return (error && error.message) || "Something went wrong. Please try again.";
   }
 
-const storage = {
-  get(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch (error) {
-      console.error("[Storage] Read failed:", error);
-      return null;
+  const storage = {
+    get(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    set(key, value) {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+      }
     }
-  },
-  set(key, value) {
-    try {
-      localStorage.setItem(key, value);
-      console.log("[Storage] Saved:", key, value);
-      return true;
-    } catch (error) {
-      console.error("[Storage] Save failed:", error);
-      return false;
-    }
-  }
-};
-
-const cursorKey = () => `chat:cursor:${state.user.id}`;
+  };
+  const cursorKey = () => `chat:cursor:${state.user.id}`;
+  // Store messages that have not been delivered yet.
 const outboxKey = () => `chat:outbox:${state.user.id}`;
 
 function readOutbox() {
@@ -161,7 +156,8 @@ function readOutbox() {
 }
 
 function saveOutbox(queue) {
-  return storage.set(outboxKey(), JSON.stringify(queue));
+  storage.set(outboxKey(), JSON.stringify(queue));
+  return true;
 }
 
 function addToOutbox(message) {
@@ -187,6 +183,12 @@ function removeFromOutbox(messageId) {
 }
 function restoreOutboxForConversation(conversation) {
   const queue = readOutbox();
+  console.log("[DEBUG] Restoring outbox:", {
+  currentUser: state.user?.id,
+  conversationId: conversation.id,
+  conversationKind: conversation.kind,
+  queue
+});
 
   for (const item of queue) {
     const belongsToConversation = item.groupId
@@ -206,12 +208,12 @@ function restoreOutboxForConversation(conversation) {
     });
   }
 }
-
-function showScreen(name) {
-  el.loadingScreen.hidden = name !== "loading";
-  el.authScreen.hidden = name !== "auth";
-  el.appScreen.hidden = name !== "app";
-}
+  // SCREENS
+  function showScreen(name) {
+    el.loadingScreen.hidden = name !== "loading";
+    el.authScreen.hidden = name !== "auth";
+    el.appScreen.hidden = name !== "app";
+  }
 
   function enterApp(user) {
     state.user = user;
@@ -566,7 +568,8 @@ function showScreen(name) {
         return;
       }
     }
-    restoreOutboxForConversation(conversation);
+       restoreOutboxForConversation(conversation);
+
     if (state.activeKey === key) {
       renderMessages(conversation);
     }
@@ -606,7 +609,7 @@ function showScreen(name) {
     await deliver(conversation, message);
   }
 
-
+  
 async function deliver(conversation, message) {
   if (state.sending.has(message.id)) {
     return;
@@ -664,7 +667,7 @@ async function deliver(conversation, message) {
 
 
   // When the connection comes back, resend failed messages.
- function retryFailedMessages() {
+  function retryFailedMessages() {
   for (const conversation of state.conversations.values()) {
     restoreOutboxForConversation(conversation);
 
