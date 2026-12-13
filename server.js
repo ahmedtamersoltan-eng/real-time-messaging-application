@@ -14,7 +14,7 @@ const { createMessagesRouter } = require("./server/routes/messages");
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
-  pingInterval: 10000,
+  pingInterval: 5000,
   pingTimeout: 5000
 });
 const db = createDatabase();

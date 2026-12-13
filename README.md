@@ -93,6 +93,7 @@ All messaging routes require the login cookie:
 | `GET` | `/api/messages?with=<userId>&after=0&limit=50` | Read a private conversation page. |
 | `GET` | `/api/messages?groupId=<groupId>&after=0&limit=50` | Read a group conversation page. |
 | `GET` | `/api/messages/poll?after=<cursor>&timeoutMs=25000` | Wait up to 25 seconds for incoming messages. |
+| `POST` | `/api/messages/<messageId>/ack` | Confirm that the authenticated recipient's app received the message. |
 
 Send a private message as `{ "id": "<uuid>", "recipientId": "<userId>", "body": "Hello" }`,
 or a group message as `{ "id": "<uuid>", "groupId": "<groupId>", "body": "Hello" }`.
@@ -104,8 +105,10 @@ History and polling responses contain `messages` and `nextCursor`. Pass that
 cursor as `after` on the next request. The cursor is an ordered message sequence
 stored in SQLite, so messages created in the same millisecond are still ordered.
 History pages are limited to 100 messages. Polling returns as soon as messages
-arrive or the timeout expires; receiving messages updates their delivery status
-to `delivered`. A new message returns `201`, while an exact retry returns `200`.
+arrive or the timeout expires. After the browser receives and adds a message to
+its chat state, it sends an acknowledgement; only that acknowledgement changes
+the recipient's delivery status to `delivered`. A new message returns `201`,
+while an exact retry returns `200`.
 Group sending and history require the authenticated user to be a group member.
 
 The reusable browser-side REST client is in `public/rest-client.js`. The shared
@@ -176,7 +179,7 @@ server can push messages instantly instead of waiting for the client to ask.
 - **Cross-protocol:** `server/messages/message-store.js` announces every new
   message. Messages sent over WebSocket are pushed immediately; messages saved
   through REST are picked up within 500 ms.
-- **Heartbeat:** the server pings each client every 10 seconds and closes a
+- **Heartbeat:** the server pings each client every 5 seconds and closes a
   connection that does not answer within 5 seconds, so dropped phones are marked
   offline without affecting other clients.
 

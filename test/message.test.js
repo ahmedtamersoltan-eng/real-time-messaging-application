@@ -4,13 +4,23 @@ const test = require("node:test");
 
 const { encodeMessage, validateMessage } = require("../shared/message");
 
-test("validateMessage accepts a correct private message and trims the body", () => {
+test("validateMessage accepts a correct private message and preserves the body", () => {
   const id = randomUUID();
   const recipientId = randomUUID();
   const result = validateMessage({ id, recipientId, body: "  hi  " }, randomUUID());
 
   assert.equal(result.ok, true);
-  assert.deepEqual(result.message, { id, recipientId, groupId: null, body: "hi" });
+  assert.deepEqual(result.message, { id, recipientId, groupId: null, body: "  hi  " });
+});
+
+test("validateMessage preserves whitespace and escaped characters inside the body", () => {
+  const id = randomUUID();
+  const recipientId = randomUUID();
+  const body = "\t\nArabic العربية | braces {} \\\\ literal \\n and quote \"\n";
+  const result = validateMessage({ id, recipientId, body }, randomUUID());
+
+  assert.equal(result.ok, true);
+  assert.equal(result.message.body, body);
 });
 
 test("validateMessage rejects broken messages with the REST error codes", () => {

@@ -281,14 +281,14 @@ router.post("/:messageId/ack", requireAuth(db), (req, res) => {
     (req, res, next) => {
       const body = req.body;
       const id = typeof body?.id === "string" ? body.id : "";
-      const text = typeof body?.body === "string" ? body.body.trim() : "";
+      const text = typeof body?.body === "string" ? body.body : "";
       const recipientId = typeof body?.recipientId === "string" ? body.recipientId : null;
       const groupId = typeof body?.groupId === "string" ? body.groupId : null;
 
       if (!MESSAGE_ID_PATTERN.test(id)) {
         return sendError(res, 400, "INVALID_MESSAGE_ID", "Message id must be a UUID.");
       }
-      if (!text || text.length > MAX_BODY_LENGTH) {
+      if (!text.trim() || text.length > MAX_BODY_LENGTH) {
         return sendError(
           res,
           400,

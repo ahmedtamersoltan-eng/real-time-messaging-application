@@ -586,8 +586,8 @@ function restoreOutboxForConversation(conversation) {
   async function handleSend(event) {
     event.preventDefault();
     const conversation = state.conversations.get(state.activeKey);
-    const body = el.composerInput.value.trim();
-    if (!conversation || !body) {
+    const body = el.composerInput.value;
+    if (!conversation || !body.trim()) {
       return;
     }
 

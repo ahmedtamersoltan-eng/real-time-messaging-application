@@ -26,37 +26,42 @@ This report presents the system design, implementation choices, and a scoped per
 - The dashboard samples connection counts, message and byte rates, send latency, and delivery latency for REST and WebSocket.
 ## 4. Application protocols
 
-- **REST / long polling:** Authenticated JSON endpoints register and log in users, list users and groups, send messages, read cursor-based history, poll for incoming messages, and acknowledge delivery. Poll requests wait for messages or a timeout, then the client reconnects with the returned cursor.
-- **Socket.IO:** The browser sends `message:send`; the server confirms through an acknowledgement and pushes `message:new` to the receiver's user room. `presence:list` and `presence` carry current online state. Heartbeats use a 10-second ping interval and a 5-second timeout.
+- **Shared message format:** `{ id, recipientId, groupId, body }`. The client creates a UUID `id` and reuses it unchanged on retries. Exactly one destination field is supplied: `recipientId` for a private chat or `groupId` for a group. `body` is the message text (1-4,000 characters); punctuation, line breaks, tabs, and leading/trailing whitespace are preserved.
+- **REST / long polling:** Authenticated JSON endpoints send messages with `POST /api/messages`, read cursor-based history, wait for incoming messages with a poll request, and acknowledge delivery. The server replies to each HTTP request; the browser repeats polls using the returned cursor. A 25-second poll timeout bounds each wait.
+- **Socket.IO:** The browser sends the same message fields in `message:send`. The server acknowledges the send and pushes `message:new` to the recipient's user room. `presence:list` and `presence` carry current online state. Heartbeats use a 5-second ping interval and a 5-second timeout.
+- **Difference:** Both protocols use TCP, the same login session, message rules, and persistent records. REST uses separate HTTP requests and long polling for incoming messages; Socket.IO keeps a connection open for server push and uses an event acknowledgement for the sender.
 - **Cross-protocol recovery:** A reconnecting client reloads history after its cursor. Messages saved through REST are also detected by the socket path, so protocol changes do not require separate message stores.
 - **Reliability:** Clients generate UUIDs and reuse them on retries; the server treats an exact retry as the same message. Persistent history and cursor pagination support offline catch-up. Delivery moves through pending, sent, and delivered states.
 
 ## 5. User interface and additional functionality
 
 - The browser UI provides registration/login, separate private and group conversations, unread counts, last-message summaries, sender names in groups, online indicators, delivery states, and a REST/WebSocket selector.
-- **Selected additional features:** account registration with salted `scrypt` password hashes; session and message persistence in SQLite; group creation, membership, creator-controlled invitations, and leaving; plus a live metrics dashboard. The assignment requires two additional features, and the repository implements several.
+- **Two features selected for evaluation:** (1) registration and persistent storage, using salted `scrypt` password hashes and SQLite for sessions and messages; (2) group chat, with member management, creator-controlled invitations, group delivery, and offline history. The metrics dashboard supports the evaluation and is not one of the two selected features.
+- **Limits:** stored messages are not end-to-end encrypted. Group delivery is one stored group message with per-recipient delivery status; the sender is not included as a recipient of their own message.
 - The session token is random, stored hashed in SQLite, and delivered in an `HttpOnly` cookie. The production cookie is marked `Secure` when HTTPS deployment is configured.
 - End-to-end encryption is not implemented. It is an optional example in the assignment, not a required feature for this design.
 
 ## 6. Performance evaluation
 
-- **Workload:** 40 sequential messages per scenario, using the SQLite-backed application on one machine with server and clients on localhost.
-- **Latency:** Measured from immediately before send until the recipient's message event. The group scenario records both recipient events (80 delivery samples).
-- **Throughput:** Sender messages per second in a sequential send-and-ack loop. Private messaging uses one sender and one recipient; group messaging uses one sender and two recipients.
+- **Setup:** One Windows laptop ran the server and clients on `127.0.0.1`, using a temporary disk-backed SQLite database. REST private and Socket.IO private each used one sender and one recipient; Socket.IO group used one sender and two recipients. Each scenario had 5 unmeasured warm-up messages followed by 40 measured sequential messages.
+- **Payload size:** Every measured message used the same body: 100 ASCII `x` characters (100 UTF-8 bytes).
+- **Latency:** Measured from immediately before send until each recipient's message event. Private scenarios have 40 samples each; the group scenario records both recipient events (80 samples).
+- **Throughput:** Completed group or private messages per second over the sequential run. The next send waited until all intended recipients received the message and their apps acknowledged delivery. Throughput is 40 divided by total measured-loop seconds.
+- **Percentiles:** Samples were sorted and the value at `floor(p * n)` was reported, matching the project's metrics summary method.
 
 | Metric | REST private | Socket.IO private | Socket.IO group (2 recipients) |
 | --- | ---: | ---: | ---: |
-| Median end-to-end latency (ms) | 513.25 | 0.37 | 0.45 |
-| 95th percentile latency (ms) | 516.15 | 1.26 | 2.22 |
-| Sequential sender throughput (messages/s) | 1.95 | 900.76 | 535.25 |
+| Median end-to-end latency (ms) | 506.78 | 0.35 | 0.34 |
+| 95th percentile latency (ms) | 515.91 | 0.66 | 0.51 |
+| Sequential end-to-end throughput (messages/s) | 1.97 | 1,103.62 | 807.17 |
 
-- REST private delivery was dominated by its 500 ms long-poll check interval in this local setup; the result is not a general network-performance claim.
-- For the additional group-chat feature, the two-recipient Socket.IO run had a 0.45 ms median recipient-event latency versus 0.37 ms for private Socket.IO. Sequential throughput was 535.25 group messages/s versus 900.76 private messages/s, with twice the recipient fan-out and acknowledgement work.
-- These numbers are a reproducible baseline, not a phone-over-Wi-Fi result. The dashboard can be used to repeat measurements with phones on the target Wi-Fi and different client counts.
+- REST private delivery was dominated by its 500 ms long-poll check interval in this local setup. Socket.IO delivered events in under 1 ms in this run; localhost timing is not a general network-performance claim.
+- Group Socket.IO median event latency was 0.34 ms compared with 0.35 ms for private Socket.IO, a difference too small to treat as a meaningful group-chat advantage in one local run. Group throughput was lower (807.17 versus 1,103.62 messages/s), consistent with sending to two recipients and waiting for two acknowledgements.
+- These numbers are a measured localhost baseline, not a phone-over-Wi-Fi result. The dashboard can be used to repeat measurements with phones on the target Wi-Fi and different client counts.
 
 ## 7. Findings
 
-- **Protocol comparison:** Socket.IO had lower measured median and 95th-percentile latency than REST in this workload. The REST result reflects its 500 ms long-poll check interval; both protocols use TCP, so this compares application-layer behavior.
-- **Group-chat comparison:** Sending to two group members increased Socket.IO median recipient-event latency from 0.37 ms to 0.45 ms and reduced sequential sender throughput from 900.76 to 535.25 messages/s. Group delivery involves two recipient notifications and acknowledgements.
-- **Scope:** These results describe one localhost run with sequential sends. They do not measure Wi-Fi conditions, concurrent senders, larger groups, or behavior at higher connection counts; results may differ on phones and a shared access point.
-- **Repeatability:** The metrics dashboard reports connection counts, message and byte rates, send latency, and delivery latency for both protocols. Repeating equal-sized private and group message runs on the deployment Wi-Fi provides a direct comparison under actual device and network conditions.
+- **Protocol comparison:** Socket.IO had lower measured median and 95th-percentile latency than REST in this workload. The REST result reflects its 500 ms long-poll interval; both protocols use TCP, so this compares application-layer behavior.
+- **Group-chat comparison:** The two-recipient Socket.IO run had similar median event latency to private Socket.IO (0.34 vs 0.35 ms) and lower throughput (807.17 vs 1,103.62 messages/s), with twice the recipient notifications and acknowledgements.
+- **Scope:** These results describe one localhost run with sequential sends and one fixed message size. They do not measure Wi-Fi conditions, concurrent senders, larger groups, or behavior at higher connection counts; results may differ on phones and a shared access point.
+- **Repeatability:** The metrics dashboard reports connection counts, message and byte rates, send latency, and delivery latency for both protocols. Repeating the same 100-byte body, client counts, and scenarios on deployment Wi-Fi provides a direct comparison under actual device and network conditions.

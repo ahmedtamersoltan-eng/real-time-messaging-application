@@ -7,14 +7,14 @@ function invalid(code, message) {
 }
 function validateMessage(input, senderId) {
   const id = typeof input?.id === "string" ? input.id : "";
-  const body = typeof input?.body === "string" ? input.body.trim() : "";
+  const body = typeof input?.body === "string" ? input.body : "";
   const recipientId = typeof input?.recipientId === "string" ? input.recipientId : null;
   const groupId = typeof input?.groupId === "string" ? input.groupId : null;
 
   if (!MESSAGE_ID_PATTERN.test(id)) {
     return invalid("INVALID_MESSAGE_ID", "Message id must be a UUID.");
   }
-  if (!body || body.length > MAX_BODY_LENGTH) {
+  if (!body.trim() || body.length > MAX_BODY_LENGTH) {
     return invalid(
       "INVALID_MESSAGE_BODY",
       `Message body must be between 1 and ${MAX_BODY_LENGTH} characters.`

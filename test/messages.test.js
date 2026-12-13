@@ -88,12 +88,13 @@ test("authenticated private and group messages persist, deduplicate, and poll", 
   const privateMessage = {
     id: randomUUID(),
     recipientId: userIds.bob,
-    body: "Are you free to study?"
+    body: "\tAre you free to study?\n"
   };
   const sentPrivate = await postMessage(baseUrl, tokens.alice, privateMessage);
   assert.equal(sentPrivate.status, 201);
   const sentPrivateBody = await sentPrivate.json();
   assert.equal(sentPrivateBody.message.deliveryStatus, "sent");
+  assert.equal(sentPrivateBody.message.body, privateMessage.body);
 
   const retriedPrivate = await postMessage(baseUrl, tokens.alice, privateMessage);
   assert.equal(retriedPrivate.status, 200);
